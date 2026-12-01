@@ -22,6 +22,21 @@ import {
 } from '../services/serverClock.js';
 export { manausDateStr, manausTimeHM, manausTimeHMS, manausDateParts };
 
+// ☕ Intervalo de 15 min da tarde (seg–sex). Marcia 01/dez: Thayssa, Sarah e
+// Dona Mara NÃO têm intervalo; a Jessica também não na QUARTA (fica no
+// horário da Thayssa). Os demais seguem com intervalo de seg a sex.
+const _SEM_INTERVALO_IDS = new Set(['69e0919814df7512e64e6dd2' /* Thayssa */, '6ae21324d054306771c8f2e4' /* Sarah */]);
+const _SEM_INTERVALO_NOME = /^(thayssa|sarah|mara|dona mara)\b/i;
+const _JESSICA_ID = '69de926b76458b65d2f60204';
+export function temIntervalo(user, dow) {
+  if (!(dow >= 1 && dow <= 5)) return false;           // sáb/dom não têm
+  const id = String(user?._id || user?.id || user?.colabId || '');
+  const nome = String(user?.name || user?.nome || '').trim();
+  if (_SEM_INTERVALO_IDS.has(id) || _SEM_INTERVALO_NOME.test(nome)) return false;
+  if (dow === 3 && (id === _JESSICA_ID || /^jessica\b/i.test(nome))) return false; // quarta
+  return true;
+}
+
 // ── PERMISSÃO: Análise Estratégica de Operação ───────────────
 // Admin sempre pode; delegável via modulos.reportsOperacao = true
 export function canViewReportsOperacao(){
@@ -615,7 +630,7 @@ export function renderPonto() {
   const hasSaida = !!(today && today.saida);
   // Intervalo da tarde só existe de SEGUNDA a SEXTA (sáb/dom não têm).
   const _dow = manausDateParts().dayOfWeek;   // 0=Dom ... 6=Sáb
-  const isWeekday = _dow >= 1 && _dow <= 5;
+  const isWeekday = temIntervalo(S.user, _dow); // dia com intervalo pra esta pessoa
 
   // Botão VERDE (registra "entrada-like"):
   //   1. Sem chegada → registra chegada (Entrada)
@@ -1479,7 +1494,7 @@ export function bindPontoEvents() {
         // do caixa é independente — há um lembrete próprio a partir das 9h.
       } else if (today.saidaAlmoco && !today.voltaAlmoco) {
         await baterPonto('voltaAlmoco', '🔙 Volta do almoço');
-      } else if ([1,2,3,4,5].includes(manausDateParts().dayOfWeek) && today.saidaIntervalo && !today.voltaIntervalo) {
+      } else if (temIntervalo(S.user, manausDateParts().dayOfWeek) && today.saidaIntervalo && !today.voltaIntervalo) {
         await baterPonto('voltaIntervalo', '🔙 Volta do intervalo');
       } else if (today.chegada && !today.saidaAlmoco) {
         toast(`Entrada já registrada às ${today.chegada}. Use o botão laranja pra Saída p/ Almoço.`);
@@ -1510,7 +1525,7 @@ export function bindPontoEvents() {
         toast('Registre a entrada primeiro (botão verde).');
         return;
       }
-      const _isWeekday = [1,2,3,4,5].includes(manausDateParts().dayOfWeek);
+      const _isWeekday = temIntervalo(S.user, manausDateParts().dayOfWeek);
       if (!today.saidaAlmoco) {
         await baterPonto('saidaAlmoco', '🍽️ Saída para almoço');
       } else if (!today.voltaAlmoco) {
