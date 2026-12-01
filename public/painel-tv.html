@@ -643,9 +643,9 @@ setInterval(()=>{
 
   // ── Ranking das Estrelas buscado ANTES das 18h (Marcia 22/out) ──────────
   // O cálculo demora; às 18h a TV pulava as Estrelas. Das 17:50 às 17:59 busca
-  // a cada 3 min e guarda — às 18h já está na mão.
+  // a cada 3 min e guarda (01/dez: 19:10-19:19, comemoração às 19h20).
   try {
-    if (mins >= 17*60 + 50 && mins < 18*60 && Date.now() - (window._rkEstrelasAt || 0) > 3*60*1000 && !window._rkEstrelasBuscando) {
+    if (mins >= 19*60 + 10 && mins < 19*60 + 20 && Date.now() - (window._rkEstrelasAt || 0) > 3*60*1000 && !window._rkEstrelasBuscando) {
       window._rkEstrelasBuscando = true;
       fetch(API+'/campanha/ranking-tv', { headers:{ 'Authorization':'Bearer '+token }, cache:'no-store' })
         .then(r => r.ok ? r.json() : null)
@@ -656,11 +656,11 @@ setInterval(()=>{
   } catch(_){}
 
   // ── PARABENS 18h00 — top performers + metas ─────────────
-  // Marcia (09/jun/2026): janela 18:00-18:02 (3min de tolerancia).
+  // Marcia (01/dez/2026): agora às 19h20 (janela 19:20-19:22). Antes era 18h.
   // Overlay aparece e fica visivel por 60s, depois remove sozinho.
   // Roda 1x por dia (key Manaus).
   try {
-    if (mins >= 18*60 && mins <= 18*60 + 2 && _congratsShownFor !== _todayKeyForCongrats()) {
+    if (mins >= 19*60 + 20 && mins <= 19*60 + 22 && _congratsShownFor !== _todayKeyForCongrats()) {
       _congratsShownFor = _todayKeyForCongrats();
       _showTopPerformersCelebration();
     }
