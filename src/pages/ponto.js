@@ -25,7 +25,7 @@ export { manausDateStr, manausTimeHM, manausTimeHMS, manausDateParts };
 // ☕ Intervalo de 15 min da tarde (seg–sex). Marcia 01/dez: Thayssa, Sarah e
 // Dona Mara NÃO têm intervalo; a Jessica também não na QUARTA (fica no
 // horário da Thayssa). Os demais seguem com intervalo de seg a sex.
-const _SEM_INTERVALO_IDS = new Set(['69e0919814df7512e64e6dd2' /* Thayssa */, '6ae21324d054306771c8f2e4' /* Sarah */]);
+const _SEM_INTERVALO_IDS = new Set(['69e0919814df7512e64e6dd2' /* Thayssa */, '6ae21324d054306771c8f2e4' /* Sarah */, '69f7cc4a8a469cf3d3ba6e53' /* Alcimar = Dona Mara */]);
 const _SEM_INTERVALO_NOME = /^(thayssa|sarah|mara|dona mara)\b/i;
 const _JESSICA_ID = '69de926b76458b65d2f60204';
 export function temIntervalo(user, dow) {
