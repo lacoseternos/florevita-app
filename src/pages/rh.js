@@ -369,6 +369,7 @@ function renderRHPontos() {
 
   // Quadro único com tudo que precisa de correção no período (Marcia 02/dez).
   const pend = dadosCol.flatMap(d => d.dias.filter(g => g.prob && g.prob.msgs.length).map(g => ({ nome: d.colab.name || '', g })));
+  const _btnEd = (nome, g) => `<button type="button" class="btn btn-ghost btn-xs" title="Corrigir este dia" data-rh-edit="${escHtml(JSON.stringify({ uid: g.uid, uname: g.uname, urole: g.urole, nome, data: g.data, chegada: g.entrada, saidaAlmoco: g.saidaAlmoco, voltaAlmoco: g.voltaAlmoco, saidaIntervalo: g.saidaIntervalo, voltaIntervalo: g.voltaIntervalo, saida: g.saida }))}">✏️</button>`;
   const quadro = !pend.length ? `<div class="card" style="background:#F0FDF4;border:1.5px solid #86EFAC;color:#166534;font-weight:700;font-size:13px;">✅ Nenhum ponto fora do normal no período.</div>` : `<div class="card" style="border:2px solid #FCA5A5;background:#FFF7F7;">
       <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px;">
         <div style="font-weight:900;color:#B91C1C;font-size:14px;">🔴 Pontos para revisar e corrigir — ${pend.length} dia(s)</div>
@@ -398,7 +399,6 @@ function renderRHPontos() {
       </div>
       <div style="font-size:11px;color:#1E40AF;margin-top:6px;">Deixe em branco o horário que não existe (ex.: dia sem intervalo).</div>
     </div>`;
-  const _btnEd = (nome, g) => `<button type="button" class="btn btn-ghost btn-xs" title="Corrigir este dia" data-rh-edit="${escHtml(JSON.stringify({ uid: g.uid, uname: g.uname, urole: g.urole, nome, data: g.data, chegada: g.entrada, saidaAlmoco: g.saidaAlmoco, voltaAlmoco: g.voltaAlmoco, saidaIntervalo: g.saidaIntervalo, voltaIntervalo: g.voltaIntervalo, saida: g.saida }))}">✏️</button>`;
 
   return `<div style="display:grid;gap:14px;">
     ${painelEd}
