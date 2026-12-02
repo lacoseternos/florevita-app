@@ -6,7 +6,7 @@
 // Filtros: por data range, mes, semana, ou colaborador especifico.
 import { S } from '../state.js';
 import { $c, esc } from '../utils/formatters.js';
-import { GET, PUT } from '../services/api.js';
+import { GET, PUT, POST } from '../services/api.js';
 import { toast } from '../utils/helpers.js';
 import { getColabs } from '../services/auth.js';
 import { renderRHFolha, bindRHFolhaEvents } from './rh-folha.js';
@@ -192,7 +192,7 @@ function pontosColabPeriodo(colab, pontos, inicio, fim) {
     const data = r.date || (r.createdAt||'').slice(0,10); if (!data) continue;
     const d = new Date(data + 'T12:00:00');
     if (d < inicio || d > fim) continue;
-    if (!grupos[data]) grupos[data] = { data, entrada:'', saidaAlmoco:'', voltaAlmoco:'', saidaIntervalo:'', voltaIntervalo:'', saida:'' };
+    if (!grupos[data]) grupos[data] = { data, uid: String(r.userId||''), uname: r.userName||'', urole: r.userRole||'', entrada:'', saidaAlmoco:'', voltaAlmoco:'', saidaIntervalo:'', voltaIntervalo:'', saida:'' };
     if (r.chegada || r.entrada || r.saidaAlmoco || r.voltaAlmoco || r.saidaIntervalo || r.voltaIntervalo || r.saida) {
       // Formato consolidado
       grupos[data].entrada     = grupos[data].entrada     || r.chegada || r.entrada || '';
@@ -376,15 +376,32 @@ function renderRHPontos() {
       </div>
       <div style="max-height:320px;overflow:auto;">
       <table style="width:100%;font-size:12px;border-collapse:collapse;">
-        <thead><tr style="background:#FEE2E2;"><th style="padding:6px;text-align:left;">Funcionária</th><th style="padding:6px;text-align:left;">Dia</th><th style="padding:6px;text-align:left;">Batidas</th><th style="padding:6px;text-align:left;">O que conferir</th></tr></thead>
+        <thead><tr style="background:#FEE2E2;"><th style="padding:6px;text-align:left;">Funcionária</th><th style="padding:6px;text-align:left;">Dia</th><th style="padding:6px;text-align:left;">Batidas</th><th style="padding:6px;text-align:left;">O que conferir</th><th></th></tr></thead>
         <tbody>${pend.sort((a, b) => a.nome.localeCompare(b.nome) || a.g.data.localeCompare(b.g.data)).map(({ nome, g }) => `<tr style="border-top:1px solid #FECACA;">
           <td style="padding:6px;font-weight:700;">${escHtml(nome)}</td>
           <td style="padding:6px;white-space:nowrap;">${fmtData(g.data)} ${['dom','seg','ter','qua','qui','sex','sáb'][new Date(g.data + 'T12:00:00').getDay()]}</td>
           <td style="padding:6px;font-family:Monaco,monospace;font-size:11px;white-space:nowrap;">${[g.entrada, g.saidaAlmoco, g.voltaAlmoco, g.saidaIntervalo, g.voltaIntervalo, g.saida].map(x => x || '--').join(' · ')}</td>
-          <td style="padding:6px;color:#B91C1C;font-weight:700;">${escHtml(g.prob.msgs.join(' · '))}</td></tr>`).join('')}</tbody>
+          <td style="padding:6px;color:#B91C1C;font-weight:700;">${escHtml(g.prob.msgs.join(' · '))}</td>
+          <td style="padding:6px;text-align:right;">${_btnEd(nome, g)}</td></tr>`).join('')}</tbody>
       </table></div></div>`;
 
+  // ✏️ Corrigir ponto direto no RH (Marcia 02/dez) — grava como edição da gerência.
+  const ed = S._rhEdit;
+  const painelEd = !ed ? '' : `<div class="card" id="rh-edit-card" style="border:2px solid #3B82F6;background:#EFF6FF;">
+      <div style="font-weight:900;color:#1E40AF;margin-bottom:8px;">✏️ Corrigir ponto — ${escHtml(ed.nome)} · ${fmtData(ed.data)}</div>
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:8px;">
+        ${[['chegada','Entrada'],['saidaAlmoco','Saída almoço'],['voltaAlmoco','Volta almoço'],['saidaIntervalo','Saída interv.'],['voltaIntervalo','Volta interv.'],['saida','Saída']].map(([k,l]) => `<div class="fg" style="margin:0;"><label class="fl">${l}</label><input type="time" class="fi" id="rhe-${k}" value="${escHtml(ed[k]||'')}"/></div>`).join('')}
+      </div>
+      <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:10px;">
+        <button type="button" class="btn btn-ghost btn-sm" id="rhe-cancel">Cancelar</button>
+        <button type="button" class="btn btn-primary btn-sm" id="rhe-save">💾 Salvar correção</button>
+      </div>
+      <div style="font-size:11px;color:#1E40AF;margin-top:6px;">Deixe em branco o horário que não existe (ex.: dia sem intervalo).</div>
+    </div>`;
+  const _btnEd = (nome, g) => `<button type="button" class="btn btn-ghost btn-xs" title="Corrigir este dia" data-rh-edit="${escHtml(JSON.stringify({ uid: g.uid, uname: g.uname, urole: g.urole, nome, data: g.data, chegada: g.entrada, saidaAlmoco: g.saidaAlmoco, voltaAlmoco: g.voltaAlmoco, saidaIntervalo: g.saidaIntervalo, voltaIntervalo: g.voltaIntervalo, saida: g.saida }))}">✏️</button>`;
+
   return `<div style="display:grid;gap:14px;">
+    ${painelEd}
     ${quadro}
     ${dadosCol.map(d => `<div class="card">
       <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:10px;padding-bottom:10px;border-bottom:1px solid var(--border);">
@@ -431,7 +448,7 @@ function renderRHPontos() {
               ${cel('voltaIntervalo', g.voltaIntervalo, '#B45309')}
               ${cel('saida', g.saida, '#DC2626', 1)}
               <td style="padding:6px;text-align:right;font-weight:700;color:#15803D;">${g.horas}</td>
-              <td style="padding:6px;font-size:10.5px;color:#B91C1C;font-weight:700;">${escHtml(P.msgs.join(' · '))}</td>
+              <td style="padding:6px;font-size:10.5px;color:#B91C1C;font-weight:700;">${escHtml(P.msgs.join(' · '))} ${_btnEd(d.colab.name || '', g)}</td>
             </tr>`; }).join('')}
           </tbody>
         </table>
@@ -989,6 +1006,32 @@ export function bindRHEvents() {
   // Aba Feriados — filtros proprios
   document.getElementById('rh-feriado-ano')?.addEventListener('change', e => { S._rhFeriadoAno = e.target.value; render(); });
   document.getElementById('rh-feriado-colab')?.addEventListener('change', e => { S._rhFeriadoColab = e.target.value; render(); });
+
+  // ✏️ Corrigir ponto direto no RH (Marcia 02/dez)
+  document.querySelectorAll('[data-rh-edit]').forEach(b => b.addEventListener('click', () => {
+    try { S._rhEdit = JSON.parse(b.dataset.rhEdit); } catch { return; }
+    render(); setTimeout(() => document.getElementById('rh-edit-card')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 50);
+  }));
+  document.getElementById('rhe-cancel')?.addEventListener('click', () => { S._rhEdit = null; render(); });
+  document.getElementById('rhe-save')?.addEventListener('click', async (ev) => {
+    const ed = S._rhEdit; if (!ed) return;
+    if (!ed.uid) return toast('Não achei o cadastro desse ponto — corrija pelo módulo Ponto', true);
+    const v = (k) => document.getElementById('rhe-' + k)?.value || '';
+    const body = { userId: ed.uid, userName: ed.uname || ed.nome, userRole: ed.urole || '', date: ed.data,
+      chegada: v('chegada'), saidaAlmoco: v('saidaAlmoco'), voltaAlmoco: v('voltaAlmoco'), saidaIntervalo: v('saidaIntervalo'), voltaIntervalo: v('voltaIntervalo'), saida: v('saida') };
+    if (!body.chegada) return toast('Informe a entrada', true);
+    ev.target.disabled = true; ev.target.textContent = '⏳ Salvando…';
+    try {
+      await POST('/ponto', body, { timeoutMs: 20000 });
+      _pontosCache = null; _pontosCacheAt = 0; S._rhEdit = null;
+      await loadPontos();
+      toast('✅ Ponto corrigido');
+      render();
+    } catch (e) {
+      toast('Não salvou: ' + (e.message || e), true);
+      ev.target.disabled = false; ev.target.textContent = '💾 Salvar correção';
+    }
+  });
 
   // Horas extras pagas (Marcia 02/dez)
   document.getElementById('rhx-add')?.addEventListener('click', async () => {
