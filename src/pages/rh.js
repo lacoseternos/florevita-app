@@ -55,6 +55,39 @@ async function salvarExtras(lista) {
   await PUT('/settings/rh-horas-extras', { value: lista });
   S._rhExtras = lista;
 }
+// 🤖 Quartas-feiras (Marcia 02/dez): hora extra paga AUTOMÁTICA, vinda do ponto.
+//   Jessica e Ana Paula: 2h fixas em toda quarta trabalhada.
+//   Michele e Natasha (quarta é folga delas): as horas que trabalharem na quarta.
+const _EXTRA_QUARTA = [
+  { id: '69de926b76458b65d2f60204', nome: 'Jessica', fixo: 2 },
+  { id: '69e988fb787b522b10cf95ab', nome: 'Ana Paula', fixo: 2 },
+  { id: '69ddd06874868a2965b4c555', nome: 'Michele', fixo: null },
+  { id: '69de768276458b65d2f5ba5d', nome: 'Natasha', fixo: null },
+];
+function extrasAutomaticas(ini, fimS) {
+  const pontos = _pontosCache || [];
+  if (!pontos.length) return [];
+  const colabs = getColabs();
+  const out = [];
+  for (const q of _EXTRA_QUARTA) {
+    const c = colabs.find(x => [x._id, x.id, x.backendId].map(String).includes(q.id)) || { _id: q.id, name: q.nome };
+    const dias = pontosColabPeriodo(c, pontos, new Date(ini + 'T00:00:00'), new Date(fimS + 'T23:59:59'));
+    for (const g of dias) {
+      if (new Date(g.data + 'T12:00:00').getDay() !== 3 || !g.entrada) continue;
+      const completo = !!(g.entrada && g.saida);
+      const horas = q.fixo != null ? q.fixo : (completo ? Math.round(minutosTrabalhados(g) / 15) / 4 : 0);
+      out.push({ id: 'auto_' + q.id + '_' + g.data, auto: true, colabKey: _colabKey(c), colabNome: c.name || q.nome, data: g.data, horas,
+        obs: q.fixo != null ? 'Quarta-feira — 2h fixas' : (completo ? 'Quarta-feira — horas trabalhadas na folga' : '⚠️ Quarta trabalhada, ponto sem saída — corrija o ponto') });
+    }
+  }
+  return out;
+}
+// Todas as horas extras pagas do período (registradas à mão + automáticas das quartas).
+export function todasExtras(ini, fimS) {
+  const manuais = (S._rhExtras || []).filter(e => e.data >= ini && e.data <= fimS);
+  return [...manuais, ...extrasAutomaticas(ini, fimS)];
+}
+
 // Jornada mensal antes de virar hora extra: 200h até nov/2026, 210h a partir de dez/2026.
 export const limiteMensalH = (ym) => (String(ym) >= '2026-12' ? 210 : 200);
 
@@ -334,7 +367,25 @@ function renderRHPontos() {
     </div>`;
   }
 
+  // Quadro único com tudo que precisa de correção no período (Marcia 02/dez).
+  const pend = dadosCol.flatMap(d => d.dias.filter(g => g.prob && g.prob.msgs.length).map(g => ({ nome: d.colab.name || '', g })));
+  const quadro = !pend.length ? `<div class="card" style="background:#F0FDF4;border:1.5px solid #86EFAC;color:#166534;font-weight:700;font-size:13px;">✅ Nenhum ponto fora do normal no período.</div>` : `<div class="card" style="border:2px solid #FCA5A5;background:#FFF7F7;">
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px;">
+        <div style="font-weight:900;color:#B91C1C;font-size:14px;">🔴 Pontos para revisar e corrigir — ${pend.length} dia(s)</div>
+        <div style="font-size:11px;color:var(--muted);">Corrija no módulo <b>Ponto</b> (editar o dia da funcionária). Some daqui sozinho quando estiver certo.</div>
+      </div>
+      <div style="max-height:320px;overflow:auto;">
+      <table style="width:100%;font-size:12px;border-collapse:collapse;">
+        <thead><tr style="background:#FEE2E2;"><th style="padding:6px;text-align:left;">Funcionária</th><th style="padding:6px;text-align:left;">Dia</th><th style="padding:6px;text-align:left;">Batidas</th><th style="padding:6px;text-align:left;">O que conferir</th></tr></thead>
+        <tbody>${pend.sort((a, b) => a.nome.localeCompare(b.nome) || a.g.data.localeCompare(b.g.data)).map(({ nome, g }) => `<tr style="border-top:1px solid #FECACA;">
+          <td style="padding:6px;font-weight:700;">${escHtml(nome)}</td>
+          <td style="padding:6px;white-space:nowrap;">${fmtData(g.data)} ${['dom','seg','ter','qua','qui','sex','sáb'][new Date(g.data + 'T12:00:00').getDay()]}</td>
+          <td style="padding:6px;font-family:Monaco,monospace;font-size:11px;white-space:nowrap;">${[g.entrada, g.saidaAlmoco, g.voltaAlmoco, g.saidaIntervalo, g.voltaIntervalo, g.saida].map(x => x || '--').join(' · ')}</td>
+          <td style="padding:6px;color:#B91C1C;font-weight:700;">${escHtml(g.prob.msgs.join(' · '))}</td></tr>`).join('')}</tbody>
+      </table></div></div>`;
+
   return `<div style="display:grid;gap:14px;">
+    ${quadro}
     ${dadosCol.map(d => `<div class="card">
       <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:10px;padding-bottom:10px;border-bottom:1px solid var(--border);">
         <div style="display:flex;align-items:center;gap:10px;">
@@ -634,7 +685,8 @@ function renderRHHoras() {
   const _ymI = _ymd(inicio).slice(0,7), _ymF = _ymd(fim).slice(0,7);
   const limH = _ymI === _ymF ? limiteMensalH(_ymI) : null;
   const _ini = _ymd(inicio), _fim = _ymd(fim);
-  const extrasDe = (c) => (S._rhExtras || []).filter(e => e.colabKey === _colabKey(c) && e.data >= _ini && e.data <= _fim).reduce((t, e) => t + (Number(e.horas) || 0), 0);
+  const _todas = todasExtras(_ini, _fim);
+  const extrasDe = (c) => _todas.filter(e => e.colabKey === _colabKey(c)).reduce((t, e) => t + (Number(e.horas) || 0), 0);
 
   return `
 <!-- KPI consolidado do periodo -->
@@ -768,16 +820,16 @@ function renderRHExtras() {
   } else { const r = getRange(periodo); inicio = r.inicio; fim = r.fim; }
   const ini = _ymd(inicio), fimS = _ymd(fim);
   const colabs = getColabs().filter(c => c.active !== false).sort((a,b) => (a.name||'').localeCompare(b.name||''));
-  const lista = (S._rhExtras || []).filter(e => e.data >= ini && e.data <= fimS && (!S._rhColabId || e.colabKey === S._rhColabId));
+  const lista = todasExtras(ini, fimS).filter(e => !S._rhColabId || e.colabKey === S._rhColabId);
   const porColab = {};
   for (const e of lista) { (porColab[e.colabKey] = porColab[e.colabKey] || { nome: e.colabNome, itens: [], total: 0 }); porColab[e.colabKey].itens.push(e); porColab[e.colabKey].total += Number(e.horas) || 0; }
   const hoje = _ymd(new Date());
   const hNum = (n) => String(Math.round(n * 100) / 100).replace('.', ',') + 'h';
-  if (!Array.isArray(S._rhExtras)) return `<div class="card" style="text-align:center;padding:40px;color:var(--muted);">Carregando horas extras…</div>`;
+  if (!Array.isArray(S._rhExtras) || !(_pontosCache || []).length) return `<div class="card" style="text-align:center;padding:40px;color:var(--muted);">Carregando horas extras…</div>`;
   return `
 <div class="card" style="margin-bottom:14px;border:2px solid #DDD6FE;">
   <div class="card-title">⏰ Registrar hora extra paga</div>
-  <div style="font-size:12px;color:var(--muted);margin-bottom:10px;">Horas que serão <b>pagas no holerite</b>, independente do banco de horas. Jornada do mês: <b>200h até novembro</b> · <b>210h a partir de dezembro</b>.</div>
+  <div style="font-size:12px;color:var(--muted);margin-bottom:10px;">Horas que serão <b>pagas no holerite</b>, independente do banco de horas. Jornada do mês: <b>200h até novembro</b> · <b>210h a partir de dezembro</b>.<br>🤖 <b>Automático às quartas:</b> Jessica e Ana Paula 2h fixas · Michele e Natasha as horas trabalhadas na quarta (vem do ponto).</div>
   <div style="display:grid;grid-template-columns:2fr 1fr 1fr 2fr auto;gap:8px;align-items:end;">
     <div class="fg" style="margin:0;"><label class="fl">Funcionária</label>
       <select class="fi" id="rhx-colab"><option value="">Escolha…</option>${colabs.map(c => `<option value="${escHtml(_colabKey(c))}" ${S._rhColabId === _colabKey(c) ? 'selected' : ''}>${escHtml(c.name||'')}</option>`).join('')}</select></div>
@@ -794,8 +846,8 @@ function renderRHExtras() {
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;"><b>${escHtml(g.nome)}</b><span style="font-size:18px;font-weight:900;color:#7C3AED;">${hNum(g.total)}</span></div>
       <table style="width:100%;font-size:12px;border-collapse:collapse;">${g.itens.sort((a,b) => a.data.localeCompare(b.data)).map(e => `<tr style="border-top:1px solid #F1F5F9;">
         <td style="padding:5px;width:90px;">${fmtData(e.data)}</td><td style="padding:5px;font-weight:800;width:60px;">${hNum(Number(e.horas)||0)}</td>
-        <td style="padding:5px;color:var(--muted);">${escHtml(e.obs||'')}${e.por ? ' · registrado por ' + escHtml(e.por) : ''}</td>
-        <td style="padding:5px;text-align:right;"><button type="button" class="btn btn-ghost btn-xs" data-rhx-del="${escHtml(e.id)}">🗑️</button></td></tr>`).join('')}</table>
+        <td style="padding:5px;color:${e.auto && !e.horas ? '#B91C1C' : 'var(--muted)'};">${e.auto ? '🤖 ' : ''}${escHtml(e.obs||'')}${e.por ? ' · registrado por ' + escHtml(e.por) : ''}</td>
+        <td style="padding:5px;text-align:right;">${e.auto ? '<span style="font-size:10px;color:var(--muted);">automático</span>' : `<button type="button" class="btn btn-ghost btn-xs" data-rhx-del="${escHtml(e.id)}">🗑️</button>`}</td></tr>`).join('')}</table>
     </div>`).join('')}
   ${lista.length ? `<div style="text-align:right;font-weight:900;color:#7C3AED;margin-top:6px;">Total do período: ${hNum(lista.reduce((t,e) => t + (Number(e.horas)||0), 0))}</div>` : ''}
 </div>`;
