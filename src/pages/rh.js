@@ -6,7 +6,7 @@
 // Filtros: por data range, mes, semana, ou colaborador especifico.
 import { S } from '../state.js';
 import { $c, esc } from '../utils/formatters.js';
-import { GET } from '../services/api.js';
+import { GET, PUT } from '../services/api.js';
 import { toast } from '../utils/helpers.js';
 import { getColabs } from '../services/auth.js';
 import { renderRHFolha, bindRHFolhaEvents } from './rh-folha.js';
@@ -38,6 +38,68 @@ async function loadOrders() {
     _ordersCacheAt = Date.now();
     return _ordersCache;
   } catch { return []; }
+}
+
+// ── HORAS EXTRAS PAGAS (Marcia 02/dez/2026) ───────────────────
+// Registro manual, por funcionária, das horas extras que serão PAGAS no
+// holerite — independente do banco de horas. Fica em settings 'rh-horas-extras'.
+let _extrasCarregando = false;
+async function loadExtras() {
+  if (_extrasCarregando) return;
+  _extrasCarregando = true;
+  try { const r = await GET('/settings/rh-horas-extras'); S._rhExtras = Array.isArray(r?.value) ? r.value : []; }
+  catch { S._rhExtras = S._rhExtras || []; }
+  finally { _extrasCarregando = false; import('../main.js').then(m => m.render()).catch(()=>{}); }
+}
+async function salvarExtras(lista) {
+  await PUT('/settings/rh-horas-extras', { value: lista });
+  S._rhExtras = lista;
+}
+// Jornada mensal antes de virar hora extra: 200h até nov/2026, 210h a partir de dez/2026.
+export const limiteMensalH = (ym) => (String(ym) >= '2026-12' ? 210 : 200);
+
+// ── PONTO FORA DO NORMAL (Marcia 02/dez/2026) ────────────────
+// Marca o dia pra revisão: batida faltando, fora de ordem, almoço/intervalo
+// fora do padrão, jornada estranha e ATRASO (entrada > horário habitual dela
+// naquele dia da semana + 10 min — o habitual vem do próprio histórico).
+const _mm = (h) => { if (!h) return null; const [a, b] = String(h).split(':').map(Number); return (a || 0) * 60 + (b || 0); };
+const _hhmm = (m) => String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
+function _entradaHabitual(diasTodos) {
+  const porDow = {}, geral = {};
+  for (const g of diasTodos) {
+    const e = _mm(g.entrada); if (e == null) continue;
+    const k = Math.round(e / 15) * 15, w = new Date(g.data + 'T12:00:00').getDay();
+    (porDow[w] = porDow[w] || {})[k] = (porDow[w][k] || 0) + 1;
+    geral[k] = (geral[k] || 0) + 1;
+  }
+  const moda = (o) => { const e = Object.entries(o || {}).sort((a, b) => b[1] - a[1]); return e.length && e[0][1] >= 2 ? Number(e[0][0]) : null; };
+  const out = {}; const g = moda(geral);
+  for (let w = 0; w < 7; w++) out[w] = moda(porDow[w]) ?? g;
+  return out;
+}
+export function problemasDoDia(g, habitual) {
+  const msgs = [], campos = new Set();
+  const c = _mm(g.entrada), sa = _mm(g.saidaAlmoco), va = _mm(g.voltaAlmoco), si = _mm(g.saidaIntervalo), vi = _mm(g.voltaIntervalo), s = _mm(g.saida);
+  if (c == null) { msgs.push('sem entrada'); campos.add('entrada'); }
+  if (s == null) { msgs.push('sem saída'); campos.add('saida'); }
+  if (sa != null && va == null) { msgs.push('saiu pro almoço e não voltou'); campos.add('voltaAlmoco'); }
+  if (sa == null && va != null) { msgs.push('volta do almoço sem saída'); campos.add('saidaAlmoco'); }
+  if (si != null && vi == null) { msgs.push('saiu pro intervalo e não voltou'); campos.add('voltaIntervalo'); }
+  const seq = [['entrada', c], ['saidaAlmoco', sa], ['voltaAlmoco', va], ['saidaIntervalo', si], ['voltaIntervalo', vi], ['saida', s]].filter(x => x[1] != null);
+  for (let i = 1; i < seq.length; i++) if (seq[i][1] < seq[i - 1][1]) { msgs.push('horário fora de ordem'); campos.add(seq[i][0]); }
+  if (sa != null && va != null) { const a = va - sa; if (a < 45) { msgs.push(`almoço curto (${a} min)`); campos.add('voltaAlmoco'); } if (a > 135) { msgs.push(`almoço longo (${Math.floor(a / 60)}h${String(a % 60).padStart(2, '0')})`); campos.add('voltaAlmoco'); } }
+  if (si != null && vi != null && vi - si > 25) { msgs.push(`intervalo longo (${vi - si} min)`); campos.add('voltaIntervalo'); }
+  if (c != null && s != null && sa == null && s - c > 375) { msgs.push('sem almoço registrado'); campos.add('saidaAlmoco'); }
+  if (c != null && c < 330) { msgs.push(`entrada muito cedo (${g.entrada})`); campos.add('entrada'); }
+  if (s != null && s > 21 * 60) { msgs.push(`saída muito tarde (${g.saida})`); campos.add('saida'); }
+  if (c != null && s != null && s > c) {
+    const liq = minutosTrabalhados(g);
+    if (liq > 11 * 60) msgs.push(`jornada longa (${fmtHorasPonto(liq)})`);
+    if (liq < 3 * 60) msgs.push(`jornada curta (${fmtHorasPonto(liq)})`);
+  }
+  const hab = habitual ? habitual[new Date(g.data + 'T12:00:00').getDay()] : null;
+  if (c != null && hab != null && c - hab > 10) { msgs.push(`atraso ${c - hab} min (habitual ${_hhmm(hab)})`); campos.add('entrada'); }
+  return { msgs, campos };
 }
 
 // ── HELPERS ──────────────────────────────────────────────────
@@ -161,6 +223,7 @@ export function renderRH() {
   // Dispara cargas em background — re-renderiza quando chega
   if (_pontosCache === null) loadPontos().then(() => import('../main.js').then(m => m.render()).catch(()=>{}));
   if (_ordersCache === null) loadOrders().then(() => import('../main.js').then(m => m.render()).catch(()=>{}));
+  if (!Array.isArray(S._rhExtras)) loadExtras();
 
   return `
 <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;">
@@ -175,6 +238,7 @@ ${renderRHFiltros()}
 <div class="tabs" style="margin-bottom:14px;gap:5px;">
   ${subBtn('pontos',    '🕐 Pontos Eletrônicos')}
   ${subBtn('horas',     '⏱️ Relatório de Horas')}
+  ${subBtn('extras',    '⏰ Horas Extras Pagas')}
   ${subBtn('feriados',  '🎉 Trabalho em Feriados')}
   ${subBtn('comissoes', '💰 Comissões')}
   ${subBtn('folha',     '🧾 Folha de Pagamento')}
@@ -182,6 +246,7 @@ ${renderRHFiltros()}
 
 ${sub === 'pontos'    ? renderRHPontos()    : ''}
 ${sub === 'horas'     ? renderRHHoras()     : ''}
+${sub === 'extras'    ? renderRHExtras()    : ''}
 ${sub === 'feriados'  ? renderRHFeriados()  : ''}
 ${sub === 'comissoes' ? renderRHComissoes() : ''}
 ${sub === 'folha'     ? renderRHFolha()     : ''}
@@ -253,10 +318,14 @@ function renderRHPontos() {
   // Para cada colab, calcula dias do periodo
   const dadosCol = alvo.map(c => {
     const dias = pontosColabPeriodo(c, pontos, inicio, fim);
+    // Fora do normal (Marcia 02/dez): habitual pelo histórico inteiro dela.
+    const habitual = _entradaHabitual(pontosColabPeriodo(c, pontos, new Date(2020,0,1), new Date(2099,11,31)));
+    for (const g of dias) g.prob = problemasDoDia(g, habitual);
+    const revisar = dias.filter(g => g.prob.msgs.length).length;
     const totalDias = dias.length;
     const totalMin = dias.reduce((s,g) => s + minutosTrabalhados(g), 0); // desconta almoço + intervalo
     const totalH = `${Math.floor(totalMin/60)}h${String(totalMin%60).padStart(2,'0')}`;
-    return { colab: c, dias, totalDias, totalH };
+    return { colab: c, dias, totalDias, totalH, revisar };
   }).filter(d => d.dias.length > 0 || colabId); // se filtrou por 1 colab mostra mesmo se vazio
 
   if (!dadosCol.length) {
@@ -274,6 +343,7 @@ function renderRHPontos() {
             <div style="font-size:15px;font-weight:800;">${escHtml(d.colab.name||'')}</div>
             <div style="font-size:11px;color:var(--muted);">${escHtml(d.colab.cargo||'')}</div>
           </div>
+          ${d.revisar ? `<span title="Dias com ponto fora do normal — confira e corrija" style="background:#FEE2E2;color:#B91C1C;border:1.5px solid #FCA5A5;border-radius:999px;padding:3px 10px;font-size:11px;font-weight:800;">🔴 ${d.revisar} dia(s) para revisar</span>` : ''}
         </div>
         <div style="display:flex;gap:14px;">
           <div style="text-align:center;">
@@ -298,18 +368,20 @@ function renderRHPontos() {
             <th style="padding:8px 6px;text-align:center;font-size:10px;color:#94A3B8;text-transform:uppercase;">V.Interv</th>
             <th style="padding:8px 6px;text-align:center;font-size:10px;color:#94A3B8;text-transform:uppercase;">Saída</th>
             <th style="padding:8px 6px;text-align:right;font-size:10px;color:#94A3B8;text-transform:uppercase;">Horas</th>
+            <th style="padding:8px 6px;text-align:left;font-size:10px;color:#B91C1C;text-transform:uppercase;">Revisar</th>
           </tr></thead>
           <tbody>
-            ${d.dias.slice().reverse().map(g => `<tr style="border-bottom:1px solid #F1F5F9;">
-              <td style="padding:6px;font-weight:600;font-size:11px;">${fmtData(g.data)}</td>
-              <td style="padding:6px;text-align:center;font-family:Monaco,monospace;color:#15803D;font-weight:600;">${g.entrada || '—'}</td>
-              <td style="padding:6px;text-align:center;font-family:Monaco,monospace;color:#D97706;">${g.saidaAlmoco || '—'}</td>
-              <td style="padding:6px;text-align:center;font-family:Monaco,monospace;color:#D97706;">${g.voltaAlmoco || '—'}</td>
-              <td style="padding:6px;text-align:center;font-family:Monaco,monospace;color:#B45309;">${g.saidaIntervalo || '—'}</td>
-              <td style="padding:6px;text-align:center;font-family:Monaco,monospace;color:#B45309;">${g.voltaIntervalo || '—'}</td>
-              <td style="padding:6px;text-align:center;font-family:Monaco,monospace;color:#DC2626;font-weight:600;">${g.saida || '—'}</td>
+            ${d.dias.slice().reverse().map(g => { const P = g.prob || { msgs: [], campos: new Set() }; const cel = (k, v, cor, peso) => `<td style="padding:6px;text-align:center;font-family:Monaco,monospace;color:${cor};${peso ? 'font-weight:600;' : ''}"><span style="${P.campos.has(k) ? 'display:inline-block;border:2px solid #DC2626;border-radius:999px;padding:1px 6px;color:#B91C1C;font-weight:800;background:#fff;' : ''}">${v || '—'}</span></td>`; return `<tr style="border-bottom:1px solid #F1F5F9;${P.msgs.length ? 'background:#FEF2F2;' : ''}">
+              <td style="padding:6px;font-weight:600;font-size:11px;">${P.msgs.length ? '🔴 ' : ''}${fmtData(g.data)}</td>
+              ${cel('entrada', g.entrada, '#15803D', 1)}
+              ${cel('saidaAlmoco', g.saidaAlmoco, '#D97706')}
+              ${cel('voltaAlmoco', g.voltaAlmoco, '#D97706')}
+              ${cel('saidaIntervalo', g.saidaIntervalo, '#B45309')}
+              ${cel('voltaIntervalo', g.voltaIntervalo, '#B45309')}
+              ${cel('saida', g.saida, '#DC2626', 1)}
               <td style="padding:6px;text-align:right;font-weight:700;color:#15803D;">${g.horas}</td>
-            </tr>`).join('')}
+              <td style="padding:6px;font-size:10.5px;color:#B91C1C;font-weight:700;">${escHtml(P.msgs.join(' · '))}</td>
+            </tr>`; }).join('')}
           </tbody>
         </table>
       </div>
@@ -558,6 +630,11 @@ function renderRHHoras() {
   const totalGeralMin = dadosCol.reduce((s,d) => s+d.totalMin, 0);
   const totalGeralDias = dadosCol.reduce((s,d) => s+d.diasCompletos, 0);
   const fmtH = (mins) => `${Math.floor(mins/60)}h${String(mins%60).padStart(2,'0')}`;
+  // Limite do mês (200h até nov · 210h desde dez/2026) — só em período de 1 mês.
+  const _ymI = _ymd(inicio).slice(0,7), _ymF = _ymd(fim).slice(0,7);
+  const limH = _ymI === _ymF ? limiteMensalH(_ymI) : null;
+  const _ini = _ymd(inicio), _fim = _ymd(fim);
+  const extrasDe = (c) => (S._rhExtras || []).filter(e => e.colabKey === _colabKey(c) && e.data >= _ini && e.data <= _fim).reduce((t, e) => t + (Number(e.horas) || 0), 0);
 
   return `
 <!-- KPI consolidado do periodo -->
@@ -594,6 +671,8 @@ function renderRHHoras() {
         <th style="padding:10px;text-align:right;font-size:10px;color:#94A3B8;text-transform:uppercase;">Dias Incompletos</th>
         <th style="padding:10px;text-align:right;font-size:10px;color:#15803D;text-transform:uppercase;">Total Horas</th>
         <th style="padding:10px;text-align:right;font-size:10px;color:#94A3B8;text-transform:uppercase;">Média/dia</th>
+        <th style="padding:10px;text-align:right;font-size:10px;color:#B45309;text-transform:uppercase;">Acima de ${limH ? limH + 'h' : 'limite'}</th>
+        <th style="padding:10px;text-align:right;font-size:10px;color:#7C3AED;text-transform:uppercase;">Extras pagas</th>
       </tr></thead>
       <tbody>
         ${dadosCol.map(d => {
@@ -605,6 +684,8 @@ function renderRHHoras() {
             <td style="padding:10px;text-align:right;color:${d.diasIncompletos>0?'#DC2626':'var(--muted)'};font-weight:600;">${d.diasIncompletos}</td>
             <td style="padding:10px;text-align:right;color:#15803D;font-weight:900;font-size:14px;">${fmtH(d.totalMin)}</td>
             <td style="padding:10px;text-align:right;color:#475569;font-weight:600;">${fmtH(media)}</td>
+            <td style="padding:10px;text-align:right;font-weight:800;color:${limH && d.totalMin > limH*60 ? '#B45309' : 'var(--muted)'};">${limH ? (d.totalMin > limH*60 ? '+' + fmtH(d.totalMin - limH*60) : '—') : '<span title="Escolha um mês no filtro">—</span>'}</td>
+            <td style="padding:10px;text-align:right;font-weight:800;color:#7C3AED;">${extrasDe(d.colab) ? String(extrasDe(d.colab)).replace('.', ',') + 'h' : '—'}</td>
           </tr>`;
         }).join('')}
       </tbody>
@@ -614,7 +695,7 @@ function renderRHHoras() {
         <td style="padding:10px;text-align:right;">${dadosCol.reduce((s,d)=>s+d.diasCompletos,0)}</td>
         <td style="padding:10px;text-align:right;">${dadosCol.reduce((s,d)=>s+d.diasIncompletos,0)}</td>
         <td style="padding:10px;text-align:right;color:#15803D;font-size:15px;">${fmtH(totalGeralMin)}</td>
-        <td></td>
+        <td></td><td></td><td></td>
       </tr></tfoot>
     </table>
   </div>
@@ -675,6 +756,49 @@ function renderRHHoras() {
   💡 <strong>Cálculo:</strong> Horas trabalhadas = (Saída − Entrada) − (Volta Almoço − Saída Almoço). Dias com pontos faltando aparecem em amarelo como <strong>incompletos</strong>.
 </div>
 `;
+}
+
+// ─── HORAS EXTRAS PAGAS ──────────────────────────────────────
+function renderRHExtras() {
+  const periodo = S._rhPeriodo || 'mes';
+  let inicio, fim;
+  if (periodo === 'custom' && (S._rhDate1 || S._rhDate2)) {
+    inicio = S._rhDate1 ? new Date(S._rhDate1+'T00:00:00') : new Date(2020,0,1);
+    fim    = S._rhDate2 ? new Date(S._rhDate2+'T23:59:59') : new Date(2099,11,31);
+  } else { const r = getRange(periodo); inicio = r.inicio; fim = r.fim; }
+  const ini = _ymd(inicio), fimS = _ymd(fim);
+  const colabs = getColabs().filter(c => c.active !== false).sort((a,b) => (a.name||'').localeCompare(b.name||''));
+  const lista = (S._rhExtras || []).filter(e => e.data >= ini && e.data <= fimS && (!S._rhColabId || e.colabKey === S._rhColabId));
+  const porColab = {};
+  for (const e of lista) { (porColab[e.colabKey] = porColab[e.colabKey] || { nome: e.colabNome, itens: [], total: 0 }); porColab[e.colabKey].itens.push(e); porColab[e.colabKey].total += Number(e.horas) || 0; }
+  const hoje = _ymd(new Date());
+  const hNum = (n) => String(Math.round(n * 100) / 100).replace('.', ',') + 'h';
+  if (!Array.isArray(S._rhExtras)) return `<div class="card" style="text-align:center;padding:40px;color:var(--muted);">Carregando horas extras…</div>`;
+  return `
+<div class="card" style="margin-bottom:14px;border:2px solid #DDD6FE;">
+  <div class="card-title">⏰ Registrar hora extra paga</div>
+  <div style="font-size:12px;color:var(--muted);margin-bottom:10px;">Horas que serão <b>pagas no holerite</b>, independente do banco de horas. Jornada do mês: <b>200h até novembro</b> · <b>210h a partir de dezembro</b>.</div>
+  <div style="display:grid;grid-template-columns:2fr 1fr 1fr 2fr auto;gap:8px;align-items:end;">
+    <div class="fg" style="margin:0;"><label class="fl">Funcionária</label>
+      <select class="fi" id="rhx-colab"><option value="">Escolha…</option>${colabs.map(c => `<option value="${escHtml(_colabKey(c))}" ${S._rhColabId === _colabKey(c) ? 'selected' : ''}>${escHtml(c.name||'')}</option>`).join('')}</select></div>
+    <div class="fg" style="margin:0;"><label class="fl">Data</label><input type="date" class="fi" id="rhx-data" value="${hoje}"/></div>
+    <div class="fg" style="margin:0;"><label class="fl">Horas</label><input type="number" class="fi" id="rhx-horas" min="0.25" step="0.25" placeholder="Ex: 2"/></div>
+    <div class="fg" style="margin:0;"><label class="fl">Motivo (opcional)</label><input type="text" class="fi" id="rhx-obs" maxlength="120" placeholder="Ex: fechamento de novembro"/></div>
+    <button type="button" class="btn btn-primary" id="rhx-add">+ Registrar</button>
+  </div>
+</div>
+<div class="card">
+  <div class="card-title">📋 Horas extras pagas no período — ${fmtData(ini)} a ${fmtData(fimS)}</div>
+  ${!lista.length ? '<div style="text-align:center;color:var(--muted);padding:20px;font-size:12px;">Nenhuma hora extra registrada neste período.</div>' : Object.values(porColab).sort((a,b) => b.total - a.total).map(g => `
+    <div style="border:1px solid var(--border);border-radius:10px;padding:10px 12px;margin-bottom:10px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;"><b>${escHtml(g.nome)}</b><span style="font-size:18px;font-weight:900;color:#7C3AED;">${hNum(g.total)}</span></div>
+      <table style="width:100%;font-size:12px;border-collapse:collapse;">${g.itens.sort((a,b) => a.data.localeCompare(b.data)).map(e => `<tr style="border-top:1px solid #F1F5F9;">
+        <td style="padding:5px;width:90px;">${fmtData(e.data)}</td><td style="padding:5px;font-weight:800;width:60px;">${hNum(Number(e.horas)||0)}</td>
+        <td style="padding:5px;color:var(--muted);">${escHtml(e.obs||'')}${e.por ? ' · registrado por ' + escHtml(e.por) : ''}</td>
+        <td style="padding:5px;text-align:right;"><button type="button" class="btn btn-ghost btn-xs" data-rhx-del="${escHtml(e.id)}">🗑️</button></td></tr>`).join('')}</table>
+    </div>`).join('')}
+  ${lista.length ? `<div style="text-align:right;font-weight:900;color:#7C3AED;margin-top:6px;">Total do período: ${hNum(lista.reduce((t,e) => t + (Number(e.horas)||0), 0))}</div>` : ''}
+</div>`;
 }
 
 // ─── COMISSOES ───────────────────────────────────────────────
@@ -813,6 +937,26 @@ export function bindRHEvents() {
   // Aba Feriados — filtros proprios
   document.getElementById('rh-feriado-ano')?.addEventListener('change', e => { S._rhFeriadoAno = e.target.value; render(); });
   document.getElementById('rh-feriado-colab')?.addEventListener('change', e => { S._rhFeriadoColab = e.target.value; render(); });
+
+  // Horas extras pagas (Marcia 02/dez)
+  document.getElementById('rhx-add')?.addEventListener('click', async () => {
+    const ck = document.getElementById('rhx-colab')?.value || '';
+    const data = document.getElementById('rhx-data')?.value || '';
+    const horas = Number(String(document.getElementById('rhx-horas')?.value || '').replace(',', '.'));
+    const obs = (document.getElementById('rhx-obs')?.value || '').trim();
+    if (!ck) return toast('Escolha a funcionária', true);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(data)) return toast('Escolha a data', true);
+    if (!(horas > 0 && horas <= 24)) return toast('Informe as horas (ex: 2 ou 1,5)', true);
+    const c = getColabs().find(x => _colabKey(x) === ck);
+    const novo = { id: 'hx' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), colabKey: ck, colabNome: c?.name || '', data, horas, obs, por: S.user?.name || '', em: new Date().toISOString() };
+    try { await salvarExtras([...(S._rhExtras || []), novo]); toast('⏰ Hora extra registrada'); render(); }
+    catch (e) { toast('Não salvou: ' + (e.message || e), true); }
+  });
+  document.querySelectorAll('[data-rhx-del]').forEach(b => b.addEventListener('click', async () => {
+    if (!confirm('Apagar este registro de hora extra?')) return;
+    try { await salvarExtras((S._rhExtras || []).filter(e => e.id !== b.dataset.rhxDel)); toast('Registro apagado'); render(); }
+    catch (e) { toast('Não apagou: ' + (e.message || e), true); }
+  }));
 
   // Sub-modulo Folha de Pagamento (binds proprios)
   if (S._rhSub === 'folha') {
