@@ -97,6 +97,29 @@ export const limiteMensalH = (ym) => (String(ym) >= '2026-12' ? 210 : 200);
 // naquele dia da semana + 10 min — o habitual vem do próprio histórico).
 const _mm = (h) => { if (!h) return null; const [a, b] = String(h).split(':').map(Number); return (a || 0) * 60 + (b || 0); };
 const _hhmm = (m) => String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
+// 🗓️ Escala de ENTRADA de cada uma (Marcia 02/dez). Dia da semana: 0=dom … 6=sáb.
+//   Dia de suporte = 1h mais tarde: seg Fátima · ter Thayssa · qua Ana Paula ·
+//   qui Ana Maria · sex Natasha · sáb Jessica · dom Michele.
+//   Novo Aleixo abre 9h: sábado Ana Maria e segunda Thayssa entram às 9h.
+//   Sábado e domingo não têm intervalo (normal não ter registro).
+const _ESCALA_ENTRADA = {
+  '69eb2a929dc221e5330014bc': { base: '07:00', 4: '08:00', 6: '09:00' }, // Ana Maria
+  '69e0919814df7512e64e6dd2': { base: '07:00', 1: '09:00', 2: '08:00' }, // Thayssa
+  '69de79ef76458b65d2f5bff7': { base: '09:00', 1: '10:00' },             // Fátima
+  '69e988fb787b522b10cf95ab': { base: '07:00', 3: '08:00' },             // Ana Paula
+  '69de768276458b65d2f5ba5d': { base: '07:00', 5: '08:00' },             // Natasha
+  '69de926b76458b65d2f60204': { base: '09:00', 6: '10:00' },             // Jessica
+  '69ddd06874868a2965b4c555': { base: '07:00', 0: '08:00' },             // Michele
+  '6ae21324d054306771c8f2e4': { base: '07:00' },                         // Sarah
+};
+function _escalaDe(colab) {
+  const ids = [colab?._id, colab?.id, colab?.backendId].filter(Boolean).map(String);
+  const e = ids.map(i => _ESCALA_ENTRADA[i]).find(Boolean);
+  if (!e) return null;
+  const out = {};
+  for (let w = 0; w < 7; w++) out[w] = _mm(e[w] || e.base);
+  return out;
+}
 function _entradaHabitual(diasTodos) {
   const porDow = {}, geral = {};
   for (const g of diasTodos) {
@@ -131,7 +154,7 @@ export function problemasDoDia(g, habitual) {
     if (liq < 3 * 60) msgs.push(`jornada curta (${fmtHorasPonto(liq)})`);
   }
   const hab = habitual ? habitual[new Date(g.data + 'T12:00:00').getDay()] : null;
-  if (c != null && hab != null && c - hab > 10) { msgs.push(`atraso ${c - hab} min (habitual ${_hhmm(hab)})`); campos.add('entrada'); }
+  if (c != null && hab != null && c - hab > 10) { msgs.push(`atraso ${c - hab} min (entrada ${_hhmm(hab)})`); campos.add('entrada'); }
   return { msgs, campos };
 }
 
@@ -352,7 +375,7 @@ function renderRHPontos() {
   const dadosCol = alvo.map(c => {
     const dias = pontosColabPeriodo(c, pontos, inicio, fim);
     // Fora do normal (Marcia 02/dez): habitual pelo histórico inteiro dela.
-    const habitual = _entradaHabitual(pontosColabPeriodo(c, pontos, new Date(2020,0,1), new Date(2099,11,31)));
+    const habitual = _escalaDe(c) || _entradaHabitual(pontosColabPeriodo(c, pontos, new Date(2020,0,1), new Date(2099,11,31)));
     for (const g of dias) g.prob = problemasDoDia(g, habitual);
     const revisar = dias.filter(g => g.prob.msgs.length).length;
     const totalDias = dias.length;
