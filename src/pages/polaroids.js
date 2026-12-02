@@ -653,13 +653,26 @@ function imprimirPolaroids() {
 
   // Folha DEITADA (paisagem) p/ o trilho — cabem mais faixas verticais lado a
   // lado (297mm de largura em vez de 210mm). Marcia (24/ago/2026).
-  const isLand = !!formato.landscape;
+  // 📷 Trilho no TOPO da folha (Marcia 02/dez): a folha vai em RETRATO e cada
+  // trilho já sai deitado (girado aqui), empilhado a partir do topo — a
+  // impressora não precisa puxar a folha inteira e dá pra usar papel cortado.
+  const trilhoTopo = formato.tipo === 'trilho';
+  const isLand = !!formato.landscape && !trilhoTopo;
   const folhaW = isLand ? POL_FOLHA.folhaH : POL_FOLHA.folhaW; // 297 deitada
   const folhaH = isLand ? POL_FOLHA.folhaW : POL_FOLHA.folhaH; // 210 deitada
 
   const folhasHtml = [];
   for (let i = 0; i < unidadesHtml.length; i += porFolha) {
     const lote = unidadesHtml.slice(i, i + porFolha);
+    if (trilhoTopo) {
+      folhasHtml.push(`
+      <div class="pol-folha" style="width:${folhaW}mm;height:${folhaH}mm;padding:${POL_FOLHA.margemFolha}mm;box-sizing:border-box;page-break-after:always;">
+        ${lote.map((u, k) => `<div class="trw" style="position:relative;width:${unidadeH}mm;height:${formato.w}mm;${k ? `margin-top:${formato.gap}mm;` : ''}">
+          <div class="trw-in" style="position:absolute;left:0;top:0;transform-origin:top left;transform:translateY(${formato.w}mm) rotate(-90deg);">${u}</div>
+        </div>`).join('')}
+      </div>`);
+      continue;
+    }
     folhasHtml.push(`
       <div class="pol-folha" style="width:${folhaW}mm;height:${folhaH}mm;padding:${POL_FOLHA.margemFolha}mm;box-sizing:border-box;page-break-after:always;">
         <div style="display:grid;grid-template-columns:repeat(${formato.cols},${formato.w}mm);grid-auto-rows:${unidadeH}mm;gap:${formato.gap}mm;justify-content:center;align-content:start;height:100%;">
@@ -697,12 +710,13 @@ function imprimirPolaroids() {
     .bar { background:#7C3AED;color:#fff;padding:14px 20px;display:flex;justify-content:space-between;align-items:center;position:sticky;top:0;z-index:10; }
     .bar h1 { margin:0;font-size:16px;font-weight:700; }
     .bar button { background:#fff;color:#7C3AED;border:none;padding:10px 22px;border-radius:8px;font-weight:800;cursor:pointer;font-size:13px; }
+    body.virar .trw-in { transform: translateX(${unidadeH}mm) rotate(90deg) !important; }
   </style>
 </head>
 <body>
   <div class="bar no-print">
     <h1>📸 ${totalFotos} foto(s) · ${totalFolhas} folha(s) A4 · ${formato.nome}</h1>
-    <button onclick="window.print()">🖨️ Imprimir</button>
+    <span>${trilhoTopo ? '<button onclick="document.body.classList.toggle(\'virar\')" style="margin-right:8px;background:#EDE9FE;">🔄 Virar as fotos</button>' : ''}<button onclick="window.print()">🖨️ Imprimir</button></span>
   </div>
   ${folhasHtml.join('')}
   <script>
