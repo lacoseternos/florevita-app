@@ -143,8 +143,9 @@ export function problemasDoDia(g, habitual) {
   if (si != null && vi == null) { msgs.push('saiu pro intervalo e não voltou'); campos.add('voltaIntervalo'); }
   const seq = [['entrada', c], ['saidaAlmoco', sa], ['voltaAlmoco', va], ['saidaIntervalo', si], ['voltaIntervalo', vi], ['saida', s]].filter(x => x[1] != null);
   for (let i = 1; i < seq.length; i++) if (seq[i][1] < seq[i - 1][1]) { msgs.push('horário fora de ordem'); campos.add(seq[i][0]); }
-  if (sa != null && va != null) { const a = va - sa; if (a < 45) { msgs.push(`almoço curto (${a} min)`); campos.add('voltaAlmoco'); } if (a > 135) { msgs.push(`almoço longo (${Math.floor(a / 60)}h${String(a % 60).padStart(2, '0')})`); campos.add('voltaAlmoco'); } }
-  if (si != null && vi != null && vi - si > 25) { msgs.push(`intervalo longo (${vi - si} min)`); campos.add('voltaIntervalo'); }
+  if (sa != null && va != null) { const a = va - sa; if (a < 45) { msgs.push(`almoço curto (${a} min)`); campos.add('voltaAlmoco'); } if (a > 75) { msgs.push(`almoço longo (${Math.floor(a / 60)}h${String(a % 60).padStart(2, '0')})`); campos.add('voltaAlmoco'); } }
+  // Padrão (Marcia 02/dez): almoço de 1h (45–75 min) e intervalo de 15 min (14–20 min).
+  if (si != null && vi != null) { const iv = vi - si; if (iv === 0) { msgs.push('intervalo não feito (batido 2x seguidas)'); campos.add('voltaIntervalo'); } else if (iv < 14) { msgs.push(`intervalo curto (${iv} min)`); campos.add('voltaIntervalo'); } else if (iv > 20) { msgs.push(`intervalo longo (${iv} min)`); campos.add('voltaIntervalo'); } }
   if (c != null && s != null && sa == null && s - c > 375) { msgs.push('sem almoço registrado'); campos.add('saidaAlmoco'); }
   if (c != null && c < 330) { msgs.push(`entrada muito cedo (${g.entrada})`); campos.add('entrada'); }
   if (s != null && s > 21 * 60) { msgs.push(`saída muito tarde (${g.saida})`); campos.add('saida'); }
