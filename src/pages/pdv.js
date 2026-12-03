@@ -1095,7 +1095,9 @@ function _pdvGradeProdutosHTML() {
   if (PDV._quickBalcao || PDV._quickUber) return '';
   // No "Lançar em formulário" fica a busca simples de antes, sem grade.
   try { if (localStorage.getItem('fv_pdv_fichas') === '0') return ''; } catch (_) {}
-  const ativos = (S.products || []).filter(p => p && p.ativo !== false && (p.activeOnSite !== false || p.ativo === true) && !/^arquiv/i.test(String(p.status || '')));
+  // Mesmo critério da busca antiga: tudo que não está arquivado — inclusive o que
+  // está fora do site (Marcia 03/dez: produtos sumiam da grade).
+  const ativos = (S.products || []).filter(p => p && p.archived !== true && !/^arquiv/i.test(String(p.status || '')));
   const cont = {};
   for (const p of ativos) for (const c of (Array.isArray(p.categories) ? p.categories : [])) if (c && !/flower friday|adicionais/i.test(c)) cont[c] = (cont[c] || 0) + 1;
   // Categoria que tem quase tudo (ex.: Aniversário, Amor & Romance) mostra sempre
@@ -1106,16 +1108,19 @@ function _pdvGradeProdutosHTML() {
   const vendas = {};
   for (const o of (S.orders || [])) for (const it of (o.items || [])) { const pid = String(it.product || it.productId || it.id || '').split(':')[0]; if (pid) vendas[pid] = (vendas[pid] || 0) + (Number(it.qty) || 1); }
   const cat = PDV._gradeCat || '';
+  const todos = cat === '__todos';
   // O campo "Buscar produto" filtra a GRADE enquanto digita (Marcia 03/dez).
   const q = String(PDV._gradeBusca || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
-  let lista = ativos.filter(p => (!cat || (p.categories || []).includes(cat)) && (!q || String(p.name || p.nome || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').includes(q)));
-  lista = lista.sort((a, b) => (vendas[String(b._id)] || 0) - (vendas[String(a._id)] || 0) || String(a.name || '').localeCompare(String(b.name || '')));
+  let lista = ativos.filter(p => (!cat || todos || (p.categories || []).includes(cat)) && (!q || String(p.name || p.nome || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').includes(q)));
+  // "Todos" em ordem alfabética; o resto pelos mais vendidos.
+  lista = lista.sort((a, b) => (todos ? 0 : (vendas[String(b._id)] || 0) - (vendas[String(a._id)] || 0)) || String(a.name || '').localeCompare(String(b.name || ''), 'pt-BR'));
   const mostrar = Number(PDV._gradeQtd) || 3;
   window._pdvGradeLista = lista; // Enter na busca adiciona o 1º da grade
   const preco = (p) => { const pr = Number(p.salePrice ?? p.preco ?? p.price ?? 0); const pm = Number(p.promoPrice || 0); const promo = window._fvIsOnPromo ? window._fvIsOnPromo(p) : false; return promo && pm > 0 ? `<s>${$c(pr)}</s> ${$c(pm)}` : $c(pr); };
   return `<div class="pdv-grade">
     <div class="pdv-grade-cats">
       <button type="button" class="${!cat ? 'on' : ''}" onclick="pdvGradeCat('')">⭐ Mais vendidos</button>
+      <button type="button" class="${todos ? 'on' : ''}" onclick="pdvGradeCat('__todos')">📦 Todos</button>
       ${cats.map(c => `<button type="button" class="${cat === c ? 'on' : ''}" onclick="pdvGradeCat(${JSON.stringify(c).replace(/"/g, '&quot;')})">${esc(c)}</button>`).join('')}
     </div>
     <div class="pdv-grade-lista">${lista.slice(0, mostrar).map(p => `<button type="button" class="pdv-grade-item" onclick="window._fvPdvAddProd && window._fvPdvAddProd('${p._id}')" title="Adicionar ao carrinho">
