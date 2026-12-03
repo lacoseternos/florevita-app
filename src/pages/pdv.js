@@ -1106,10 +1106,12 @@ function _pdvGradeProdutosHTML() {
   const vendas = {};
   for (const o of (S.orders || [])) for (const it of (o.items || [])) { const pid = String(it.product || it.productId || it.id || '').split(':')[0]; if (pid) vendas[pid] = (vendas[pid] || 0) + (Number(it.qty) || 1); }
   const cat = PDV._gradeCat || '';
-  const q = ''; // a busca por nome é o campo 'Buscar produto' acima (Marcia 02/dez)
+  // O campo "Buscar produto" filtra a GRADE enquanto digita (Marcia 03/dez).
+  const q = String(PDV._gradeBusca || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
   let lista = ativos.filter(p => (!cat || (p.categories || []).includes(cat)) && (!q || String(p.name || p.nome || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').includes(q)));
   lista = lista.sort((a, b) => (vendas[String(b._id)] || 0) - (vendas[String(a._id)] || 0) || String(a.name || '').localeCompare(String(b.name || '')));
-  const mostrar = Number(PDV._gradeQtd) || 6;
+  const mostrar = Number(PDV._gradeQtd) || 3;
+  window._pdvGradeLista = lista; // Enter na busca adiciona o 1º da grade
   const preco = (p) => { const pr = Number(p.salePrice ?? p.preco ?? p.price ?? 0); const pm = Number(p.promoPrice || 0); const promo = window._fvIsOnPromo ? window._fvIsOnPromo(p) : false; return promo && pm > 0 ? `<s>${$c(pr)}</s> ${$c(pm)}` : $c(pr); };
   return `<div class="pdv-grade">
     <div class="pdv-grade-cats">
@@ -1124,10 +1126,12 @@ function _pdvGradeProdutosHTML() {
   </div>`;
 }
 const _gradeRender = () => import('../main.js').then(m => m.render && m.render()).catch(() => {});
-window.pdvGradeCat = (c) => { PDV._gradeCat = c; PDV._gradeQtd = 6; _gradeRender(); };
+window.pdvGradeCat = (c) => { PDV._gradeCat = c; PDV._gradeQtd = 3; _gradeRender(); };
+// Atualiza só a grade (sem re-renderizar a tela — não perde o foco da busca).
+window.pdvGradeAtualizar = () => { try { const el = document.querySelector('.pdv-grade'); if (el) el.outerHTML = _pdvGradeProdutosHTML(); } catch (_) {} };
 let _gradeT = 0;
 window.pdvGradeBusca = (v) => { PDV._gradeBusca = v; PDV._gradeQtd = 10; clearTimeout(_gradeT); _gradeT = setTimeout(() => { _gradeRender().then(() => { const el = document.querySelector('.pdv-grade-busca'); if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); } }); }, 350); };
-window.pdvGradeMais = () => { PDV._gradeQtd = (Number(PDV._gradeQtd) || 6) + 6; _gradeRender(); };
+window.pdvGradeMais = () => { PDV._gradeQtd = (Number(PDV._gradeQtd) || 3) + 3; window.pdvGradeAtualizar(); };
 
 function _pdvResumoFxAtualiza() { try { const el = document.querySelector('[data-fx-resumo]'); if (el) el.innerHTML = _pdvResumoFxHTML(); } catch (_) {} }
 // Atualiza o resumo enquanto preenche (os campos já gravam no PDV pelos eventos do main.js).
@@ -2262,8 +2266,8 @@ ${abasRascunhoHTML()}
 .pdv-grade-cats button{flex-shrink:0;border:1.5px solid var(--border,#e5e7eb);background:#fff;border-radius:999px;padding:5px 11px;font-size:12px;font-weight:700;color:#475569;cursor:pointer;white-space:nowrap;}
 .pdv-grade-cats button.on{border-color:var(--rose,#b83260);background:#FDF2F8;color:var(--rose,#b83260);}
 .pdv-grade-busca{margin:6px 0 8px;}
-.pdv-grade-lista{display:grid;grid-template-columns:repeat(auto-fill,minmax(128px,1fr));gap:10px;}
-@media(max-width:520px){.pdv-grade-lista{grid-template-columns:repeat(2,minmax(0,1fr));}}
+.pdv-grade-lista{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;}
+@media(max-width:420px){.pdv-grade-lista{grid-template-columns:repeat(2,minmax(0,1fr));}}
 .pdv-grade-item{display:flex;flex-direction:column;align-items:stretch;gap:3px;border:1px solid var(--border,#e5e7eb);background:#fff;border-radius:12px;padding:6px;cursor:pointer;text-align:left;transition:border-color .15s,box-shadow .15s;}
 .pdv-grade-item:hover{border-color:var(--rose,#b83260);box-shadow:0 4px 14px rgba(184,50,96,.12);}
 .pdv-grade-item img{width:100%;aspect-ratio:1/1;object-fit:cover;border-radius:8px;background:#F8FAFC;}

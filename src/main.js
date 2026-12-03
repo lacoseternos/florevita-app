@@ -1819,9 +1819,25 @@ function bindPageActions(){
           .slice(0, 12);
         if (recent.length) renderSuggestions(recent);
       };
+      // Com a grade (lançar em fichas), a busca filtra a GRADE em vez da listinha (Marcia 03/dez).
+      const _temGrade = () => !!document.querySelector('.pdv-grade');
       pdvSearchInput.addEventListener('focus', () => {
+        if (_temGrade()) return;
         const q = pdvSearchInput.value.trim();
         if (!q) _showRecent();
+      });
+      pdvSearchInput.addEventListener('input', (e) => {
+        if (!_temGrade()) return;
+        e.stopImmediatePropagation();
+        suggBox.style.display = 'none';
+        clearTimeout(_pdvSearchTimer);
+        _pdvSearchTimer = setTimeout(() => { PDV._gradeBusca = pdvSearchInput.value; PDV._gradeQtd = 3; window.pdvGradeAtualizar && window.pdvGradeAtualizar(); }, 180);
+      });
+      pdvSearchInput.addEventListener('keydown', (e) => {
+        if (!_temGrade() || e.key !== 'Enter') return;
+        e.preventDefault(); e.stopImmediatePropagation();
+        const p = (window._pdvGradeLista || [])[0];
+        if (p) { PDV._gradeBusca = ''; addProdToCart(p); }
       });
 
       pdvSearchInput.addEventListener('input', (e) => {
@@ -6140,9 +6156,11 @@ async function init(){
     // Sincroniza relogio com o servidor (corrige devices com hora/fuso errado)
     // Critico para o modulo Ponto Eletronico.
     import('./services/serverClock.js').then(m => m.syncServerClock()).catch(()=>{});
-    // Alertas de pagamento pendente no canto da tela: DESLIGADOS (Marcia 02/dez —
-    // incomodavam). A Recuperação de vendas em Pedidos cobre esses casos.
-    // import('./services/paymentAlerts.js').then(m => m.startPaymentAlerts?.()).catch(()=>{});
+    // Alertas de pagamento pendente (canto da tela) — religados (Marcia 03/dez);
+    // admin/gerente têm "Fechar todas".
+    import('./services/paymentAlerts.js').then(m => m.startPaymentAlerts?.()).catch(()=>{});
+    // ✅ Pagamento aprovado: aviso com o número do cliente e a mensagem de confirmação (Marcia 03/dez)
+    import('./services/pagamentoAprovadoAlert.js').then(m => m.startPagamentoAprovado?.()).catch(()=>{});
     // Real-time: SSE para sincronizacao automatica entre maquinas
     // (elimina F5 manual quando outra unidade lanca/atualiza pedido).
     import('./services/realtime.js').then(m => m.startRealtime?.()).catch(()=>{});

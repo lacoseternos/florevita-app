@@ -64,6 +64,26 @@ function ensureContainer(){
   document.body.appendChild(_container);
   return _container;
 }
+// "Fechar todas" (Marcia 03/dez): só admin/gerente; silencia os avisos fechados por 2h.
+const _ehGestao = () => { const r = String(S.user?.role || '').toLowerCase(), c = String(S.user?.cargo || '').toLowerCase(); return ['administrador', 'gerente'].includes(r) || ['admin', 'administrador', 'gerente'].includes(c); };
+function _atualizaFecharTodas() {
+  const cont = document.getElementById('fv-payment-alerts'); if (!cont) return;
+  let b = document.getElementById('fv-pay-fechar-todas');
+  const n = cont.querySelectorAll('[data-fv-card]').length;
+  if (!_ehGestao() || n < 2) { b?.remove(); return; }
+  if (!b) {
+    b = document.createElement('button');
+    b.id = 'fv-pay-fechar-todas';
+    b.setAttribute('style', 'pointer-events:auto;align-self:flex-end;background:#1F2937;color:#fff;border:none;border-radius:999px;padding:6px 14px;font-size:12px;font-weight:800;cursor:pointer;box-shadow:0 4px 12px rgba(0,0,0,.2);');
+    b.onclick = () => {
+      const ate = Date.now() + 2 * 3600e3;
+      cont.querySelectorAll('[data-fv-card]').forEach(c => { if (c.dataset.oid) SHOWN_AT.set(c.dataset.oid, ate); c.remove(); });
+      b.remove();
+    };
+    cont.prepend(b);
+  }
+  b.textContent = `✕ Fechar todas (${n})`;
+}
 
 function isFromSite(o){
   const src = String(o.source || '').toLowerCase();
@@ -136,6 +156,7 @@ function showNotification(o, opts = {}){
   const corBorder = fromSite ? '#C4B5FD' : '#FCD34D';
 
   const card = document.createElement('div');
+  card.dataset.fvCard = '1'; card.dataset.oid = String(o._id || '');
   card.setAttribute('data-order-id', o._id);
   card.setAttribute('style', `
     background:${corBg};
@@ -168,11 +189,12 @@ function showNotification(o, opts = {}){
     </div>
   `;
   container.appendChild(card);
+  _atualizaFecharTodas();
 
   card.querySelector('[data-fv-close]')?.addEventListener('click', () => {
     recordClick(notifId, 'dismissed');
     card.style.animation = 'fv-slide-in .25s cubic-bezier(.4,0,.6,1) reverse';
-    setTimeout(() => card.remove(), 240);
+    setTimeout(() => { card.remove(); _atualizaFecharTodas(); }, 240);
   });
   card.querySelector('[data-fv-track-wpp]')?.addEventListener('click', () => {
     recordClick(notifId, 'whatsapp');

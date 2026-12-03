@@ -1,0 +1,125 @@
+// ✅ PAGAMENTO APROVADO (Marcia 03/dez/2026)
+// Quando o pagamento de um pedido é aprovado, aparece um aviso no canto da tela
+// com o número do cliente (pra copiar) e o botão "Copiar /sistema" — a mensagem
+// de confirmação com o resumo do pedido, pronta pra colar no WhatsApp dele.
+// Depois de 5 s o aviso encolhe numa etiqueta no canto; quando ALGUÉM copia a
+// mensagem, o pedido fica marcado (confirmacaoCopiadaEm) e o aviso some de todas.
+import { S } from '../state.js';
+import { PUT } from './api.js';
+import { toast } from '../utils/helpers.js';
+
+const PAGO = new Set(['aprovado', 'pago', 'recebido']);
+const JANELA_MS = 2 * 3600e3;          // só pagamentos aprovados nas últimas 2h
+const FECHADOS_KEY = 'fv_pag_aprov_fechados';
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const brl = (n) => 'R$' + (Number(n) || 0).toFixed(2).replace('.', ',');
+const num = (o) => String(o.orderNumber || o.numero || '').replace(/^PED-?/i, '');
+const fone = (o) => String(o.clientPhone || o.client?.telefone || o.telefone || '').replace(/\D/g, '');
+function _fechados() { try { return JSON.parse(localStorage.getItem(FECHADOS_KEY) || '{}') || {}; } catch (_) { return {}; } }
+function _fechar(id) { try { const m = _fechados(); m[id] = Date.now(); for (const k of Object.keys(m)) if (Date.now() - m[k] > 864e5) delete m[k]; localStorage.setItem(FECHADOS_KEY, JSON.stringify(m)); } catch (_) {} }
+
+function _elegivel(o) {
+  if (!o || !o._id || o.confirmacaoCopiadaEm) return false;
+  if (String(o.status || '') === 'Cancelado') return false;
+  if (!PAGO.has(String(o.paymentStatus || '').trim().toLowerCase())) return false;
+  const t = new Date(o.paymentApprovedAt || 0).getTime();
+  if (!t || Date.now() - t > JANELA_MS) return false;
+  // Só pedidos em que a gente conversa com o cliente (WhatsApp e site).
+  const src = String(o.source || '').toLowerCase(), tipo = String(o.type || o.tipo || '').toLowerCase();
+  if (/ifood|giuliana/.test(src) || /balc/.test(tipo) || /balc/.test(src)) return false;
+  return !!fone(o);
+}
+
+// Mensagem /sistema — confirmação com o resumo do pedido.
+export function mensagemSistema(o) {
+  const nome = String(o.clientName || o.client?.nome || '').trim().split(/\s+/)[0];
+  const data = o.scheduledDate ? String(o.scheduledDate).slice(0, 10).split('-').reverse().join('/') : '';
+  const per = String(o.scheduledPeriod || '');
+  const horario = /espec/i.test(per) && o.scheduledTime ? `entre ${o.scheduledTime}${o.scheduledTimeEnd ? ' e ' + o.scheduledTimeEnd : ''}` : (per ? 'turno da ' + per.toLowerCase() : '');
+  const ehEntrega = !/retir/i.test(String(o.type || o.tipo || ''));
+  const end = [o.deliveryStreet, o.deliveryNumber, o.deliveryComplement, o.deliveryNeighborhood].filter(Boolean).join(', ');
+  const itens = (o.items || []).map(i => `${Number(i.qty) || 1}x ${i.name || ''}`);
+  return [
+    `Olá${nome ? ', ' + nome : ''}! ✅ *Pagamento confirmado!*`, '',
+    `Seu pedido *#${num(o)}* já está na nossa fila de produção 🌹`, '',
+    ...(itens.length ? ['🛒 *Itens*', ...itens, ''] : []),
+    o.recipient ? `💐 Para: ${o.recipient}` : '',
+    data ? `📅 ${ehEntrega ? 'Entrega' : 'Retirada'}: ${data}${horario ? ' · ' + horario : ''}` : '',
+    ehEntrega && end ? `📍 ${end}` : '',
+    `💎 Total: ${brl(o.total)}`, '',
+    'Qualquer dúvida, é só chamar por aqui. Obrigada pela preferência! 💖',
+  ].filter((l, i, a) => !(l === '' && (i === 0 || a[i - 1] === ''))).join('\n').trim();
+}
+
+async function _copiar(txt) {
+  try { await navigator.clipboard.writeText(txt); return true; }
+  catch (_) { const t = document.createElement('textarea'); t.value = txt; document.body.appendChild(t); t.select(); let ok = false; try { ok = document.execCommand('copy'); } catch (e) {} t.remove(); return ok; }
+}
+function _box() {
+  let b = document.getElementById('fv-pag-aprov');
+  if (!b) {
+    b = document.createElement('div'); b.id = 'fv-pag-aprov';
+    b.setAttribute('style', 'position:fixed;top:76px;right:16px;z-index:99990;display:flex;flex-direction:column;gap:8px;align-items:flex-end;max-width:360px;width:calc(100vw - 32px);pointer-events:none;font-family:DM Sans,system-ui,sans-serif;');
+    document.body.appendChild(b);
+  }
+  return b;
+}
+const _mostrados = new Set();
+function _card(o) {
+  const id = String(o._id);
+  const el = document.createElement('div');
+  el.dataset.pagAprov = id;
+  el.setAttribute('style', 'pointer-events:auto;width:100%;background:#fff;border:2px solid #16A34A;border-radius:14px;box-shadow:0 12px 30px rgba(0,0,0,.18);overflow:hidden;');
+  const tel = fone(o);
+  el.innerHTML = `<div style="background:#16A34A;color:#fff;padding:8px 12px;display:flex;justify-content:space-between;align-items:center;gap:8px;">
+      <b style="font-size:13px;">✅ Pagamento aprovado · #${esc(num(o))}</b>
+      <button type="button" data-x title="Fechar só pra mim" style="background:rgba(255,255,255,.25);border:none;color:#fff;border-radius:6px;width:24px;height:24px;cursor:pointer;">×</button></div>
+    <div data-corpo style="padding:10px 12px;font-size:12.5px;color:#1F2937;">
+      <div style="font-weight:700;">${esc(o.clientName || '')} · ${brl(o.total)}</div>
+      <div style="display:flex;align-items:center;gap:6px;margin-top:6px;"><span style="font-family:monospace;font-size:13px;font-weight:800;">${esc(tel)}</span>
+        <button type="button" data-tel style="border:1px solid #CBD5E1;background:#fff;border-radius:7px;padding:3px 8px;font-size:11px;font-weight:700;cursor:pointer;">📋 copiar número</button></div>
+      <button type="button" data-msg style="margin-top:8px;width:100%;background:#16A34A;color:#fff;border:none;border-radius:9px;padding:9px;font-size:12.5px;font-weight:800;cursor:pointer;">📋 Copiar /sistema (confirmação do pedido)</button>
+    </div>`;
+  el.querySelector('[data-x]').onclick = () => { _fechar(id); el.remove(); };
+  el.querySelector('[data-tel]').onclick = async () => { if (await _copiar(tel)) toast('📋 Número copiado'); };
+  el.querySelector('[data-msg]').onclick = async () => {
+    if (!(await _copiar(mensagemSistema(o)))) return toast('Não consegui copiar', true);
+    toast('✅ Mensagem copiada — cole na conversa do cliente.');
+    el.remove(); _fechar(id);
+    try {
+      const por = S.user?.name || S.user?.nome || '';
+      await PUT('/orders/' + id, { confirmacaoCopiadaEm: new Date().toISOString(), confirmacaoCopiadaPor: por });
+      const x = (S.orders || []).find(y => String(y._id) === id); if (x) { x.confirmacaoCopiadaEm = new Date().toISOString(); x.confirmacaoCopiadaPor = por; }
+    } catch (_) { /* fica só local */ }
+  };
+  // Depois de 5 s encolhe numa etiqueta (continua até alguém copiar).
+  setTimeout(() => {
+    const c = el.querySelector('[data-corpo]'); if (!c || !el.isConnected) return;
+    c.style.display = 'none'; el.style.width = 'auto'; el.style.cursor = 'pointer'; el.title = 'Clique para abrir';
+    el.onclick = (e) => { if (e.target.closest('button')) return; c.style.display = ''; el.style.width = '100%'; el.onclick = null; };
+  }, 5000);
+  return el;
+}
+
+function _checar() {
+  try {
+    if (!S.user || /entregador/i.test(String(S.user.role || '') + String(S.user.cargo || ''))) return;
+    const fechados = _fechados(), box = _box();
+    // some de quem já copiou (outra pessoa) ou já saiu da janela
+    box.querySelectorAll('[data-pag-aprov]').forEach(el => { const o = (S.orders || []).find(y => String(y._id) === el.dataset.pagAprov); if (!o || !_elegivel(o)) el.remove(); });
+    for (const o of (S.orders || [])) {
+      const id = String(o._id || '');
+      if (!_elegivel(o) || fechados[id] || box.querySelector(`[data-pag-aprov="${id}"]`)) continue;
+      if (_mostrados.has(id) && !box.querySelector(`[data-pag-aprov="${id}"]`) && fechados[id]) continue;
+      _mostrados.add(id);
+      box.appendChild(_card(o));
+    }
+  } catch (_) { /* silencioso */ }
+}
+
+let _t = null;
+export function startPagamentoAprovado() {
+  if (_t) return;
+  setTimeout(_checar, 8000);
+  _t = setInterval(_checar, 15000);
+}
