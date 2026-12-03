@@ -1,3 +1,4 @@
+import { formasDoPedido, somarPorForma } from '../utils/formasPagamento.js';
 import { S } from '../state.js';
 import { $c, $d, $dManaus, sc, rolec, ini, segc, esc, fmtOrderNum, dataEntregaRef, entregaFutura, ymdManaus } from '../utils/formatters.js';
 import { GET, PUT } from '../services/api.js';
@@ -79,10 +80,7 @@ export function gerarReciboCaixa({ id, date, unit } = {}) {
   const porPagto = {};
   let totalVendas = 0;
   orders.forEach(o => {
-    const pg = o.payment || o.paymentMethod || '—';
-    if (!porPagto[pg]) porPagto[pg] = { qty:0, total:0 };
-    porPagto[pg].qty++;
-    porPagto[pg].total += (o.total||0);
+    somarPorForma(porPagto, o); // múltiplo dividido nas formas (Marcia 02/dez)
     totalVendas += (o.total||0);
   });
 
@@ -316,12 +314,7 @@ export function gerarReciboPeriodo({ from, to, unit, label, tab, secoes, comisso
 
   // Por forma de pagamento
   const porPagto = {};
-  validos.forEach(o => {
-    const pg = o.payment || o.paymentMethod || '—';
-    if (!porPagto[pg]) porPagto[pg] = { qty:0, total:0 };
-    porPagto[pg].qty++;
-    porPagto[pg].total += (o.total||0);
-  });
+  validos.forEach(o => somarPorForma(porPagto, o)); // múltiplo dividido nas formas
 
   // Por dia (timeline) — pela data da VENDA (aprovação do pagamento).
   const porDia = {};
@@ -346,12 +339,13 @@ export function gerarReciboPeriodo({ from, to, unit, label, tab, secoes, comisso
   // (06/jun/2026: agora tambem por canal)
   const pagPorUnit = {}; // { Pix: { CDLE: {qty,total}, ... } }
   validos.forEach(o => {
-    const pg = o.payment || o.paymentMethod || '—';
     const u  = unidadeDeVenda(o);
-    if (!pagPorUnit[pg]) pagPorUnit[pg] = {};
-    if (!pagPorUnit[pg][u]) pagPorUnit[pg][u] = { qty:0, total:0 };
-    pagPorUnit[pg][u].qty++;
-    pagPorUnit[pg][u].total += (o.total||0);
+    for (const { forma: pg, valor } of formasDoPedido(o)) {
+      if (!pagPorUnit[pg]) pagPorUnit[pg] = {};
+      if (!pagPorUnit[pg][u]) pagPorUnit[pg][u] = { qty:0, total:0 };
+      pagPorUnit[pg][u].qty++;
+      pagPorUnit[pg][u].total += valor;
+    }
   });
 
   // Produtos mais vendidos
@@ -1547,6 +1541,8 @@ window.abrirPrioDescarte = () => import('./relatorioMetas.js').then(m => m.abrir
 export function renderRelatorios(){
   const period = S._relPeriod||'mes';
   const unit   = S._relUnit||'';
+  if (['montagens','clientes','porColaborador'].includes(S._relTab)) S._relTab = 'geral';
+  if (S._relTab === 'reentregas') { S._relTab = 'entregadores'; S._relEntregSub = 'reentregas'; }
   const tab    = S._relTab||'geral';
   const now    = new Date();
 
@@ -1874,7 +1870,7 @@ export function renderRelatorios(){
 
   // Por pgto
   const byPay={};
-  validos.forEach(o=>{const p=o.payment||'—';if(!byPay[p])byPay[p]={qty:0,total:0};byPay[p].qty++;byPay[p].total+=(o.total||0);});
+  validos.forEach(o=>somarPorForma(byPay,o)); // múltiplo dividido nas formas (Marcia 02/dez)
 
   // Por canal de venda (origem do pedido — WhatsApp/Balcao/iFood/E-commerce)
   const byCanalView = {};
@@ -2189,8 +2185,7 @@ export function renderRelatorios(){
     const agrega = (orders) => {
       const m = {};
       orders.forEach(o => {
-        const p = o.payment || '—';
-        m[p] = (m[p] || 0) + (o.total || 0);
+        for (const { forma, valor } of formasDoPedido(o)) m[forma] = (m[forma] || 0) + valor; // múltiplo dividido
       });
       return m;
     };
@@ -2333,118 +2328,21 @@ ${_relLoading ? `
 <!-- Tabs de relatorio -->
 <div class="tabs" style="margin-bottom:14px;">
   ${tabBtn('geral','📊 Geral')}
+  ${(S.user?.cargo==='admin'||S.user?.role==='Administrador'||S.user?.role==='Gerente'||S.user?.cargo==='gerente') ? tabBtn('evolucao','📈 Evolução e Projeção') : ''}
   ${tabBtn('usuarios','👩‍💼 Por Usuário')}
   ${tabBtn('entregadores','🚚 Entregadores')}
-  ${tabBtn('reentregas','🔄 Reentregas')}
   ${tabBtn('produtos','🌹 Produtos')}
   ${tabBtn('vendas','💰 Vendas Detail')}
   ${tabBtn('vendasUnidade','🏪 Vendas por Unidade')}
   ${tabBtn('caixa','💵 Caixa Completo')}
-  ${tabBtn('montagens','🌿 Montagens')}
-  ${tabBtn('clientes','👥 Clientes')}
   ${(S.user?.cargo==='admin'||S.user?.role==='Administrador'||(S.user?.modulos&&S.user.modulos.reportsOperacao===true))?tabBtn('operacao','⏰ Operação'):''}
   ${(S.user?.cargo==='admin'||S.user?.role==='Administrador'||S.user?.role==='Gerente'||S.user?.cargo==='gerente') ? tabBtn('picos','📈 Picos de horário') : ''}
   ${tabBtn('altademanda','💐 Alta Demanda')}
-  ${tabBtn('porColaborador','👤 Por Colaborador')}
   ${tabBtn('chaoDatas','🌹 Chão de Datas Comemorativas')}
   ${(S.user?.cargo==='admin'||S.user?.role==='Administrador'||S.user?.role==='Gerente'||S.user?.cargo==='gerente') ? tabBtn('acessosOffHours','🌙 Acessos Fora do Horário') : ''}
   ${tabBtn('custom','📋 Meus Relatórios')}
 </div>
 
-<!-- TAB: REENTREGAS -->
-${tab==='reentregas'?(()=>{
-  // Marcia (jul/2026): relatorio de reentregas — causa, pedido, entregador,
-  // taxa e se o CLIENTE pagou. Cada tentativa vira uma linha, filtrada pela
-  // DATA DA OCORRENCIA (nao a data do pedido — uma reentrega de julho num
-  // pedido de junho pertence a julho).
-  const ocorrencias = [];
-  (S.orders||[]).forEach(o => {
-    if (!Array.isArray(o.reentregas) || !o.reentregas.length) return;
-    o.reentregas.forEach((re, i) => {
-      if (!re) return;
-      const quando = re.date || o.updatedAt || o.createdAt;
-      if (!inPeriod(quando)) return;
-      ocorrencias.push({
-        pedido:     re.orderNumber || o.orderNumber || o.numero || String(o._id||'').slice(-5),
-        quando,
-        tentativa:  i + 1,
-        motivo:     re.motivo || re.motivoCompleto || '—',
-        detalhes:   re.detalhes || '',
-        entregador: re.driverName || '— (sem entregador)',
-        taxa:       Number(re.taxa) || 0,
-        taxaPaga:   re.taxaPaga === true,
-        mudouEnd:   !!re.enderecoNovo,
-        cliente:    o.clientName || o.client?.name || '—',
-      });
-    });
-  });
-  ocorrencias.sort((a,b) => new Date(b.quando) - new Date(a.quando));
-
-  const totQtd  = ocorrencias.length;
-  const totTaxa = ocorrencias.reduce((s,r)=>s+r.taxa,0);
-  const totPago = ocorrencias.filter(r=>r.taxaPaga).reduce((s,r)=>s+r.taxa,0);
-  const totLoja = totTaxa - totPago;
-
-  const porMotivo = {};
-  ocorrencias.forEach(r => { porMotivo[r.motivo] = (porMotivo[r.motivo]||0)+1; });
-  const motivosOrd = Object.entries(porMotivo).sort((a,b)=>b[1]-a[1]);
-
-  const porEntreg = {};
-  ocorrencias.forEach(r => {
-    if(!porEntreg[r.entregador]) porEntreg[r.entregador] = { qtd:0, taxa:0 };
-    porEntreg[r.entregador].qtd  += 1;
-    porEntreg[r.entregador].taxa += r.taxa;
-  });
-  const entregOrd = Object.entries(porEntreg).sort((a,b)=>b[1].qtd-a[1].qtd);
-
-  return `
-  <div class="g4" style="margin-bottom:14px;">
-    <div class="mc rose"><div class="mc-label">Reentregas no período</div><div class="mc-val">${totQtd}</div></div>
-    <div class="mc gold"><div class="mc-label">Total em taxas</div><div class="mc-val">${$c(totTaxa)}</div></div>
-    <div class="mc leaf"><div class="mc-label">Pago pelo cliente</div><div class="mc-val">${$c(totPago)}</div></div>
-    <div class="mc blue"><div class="mc-label">Absorvido pela loja</div><div class="mc-val">${$c(totLoja)}</div></div>
-  </div>
-
-  ${totQtd===0 ? `<div class="empty card"><div class="empty-icon">🔄</div><p>Nenhuma reentrega no período selecionado.</p></div>` : `
-  <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:14px;">
-    <div class="card">
-      <div class="card-title">📋 Causas mais frequentes</div>
-      <div class="tw"><table><thead><tr><th>Motivo</th><th style="text-align:center">Qtd</th><th style="text-align:right">%</th></tr></thead><tbody>
-        ${motivosOrd.map(([m,q])=>`<tr><td>${esc(m)}</td><td style="text-align:center;font-weight:700">${q}</td><td style="text-align:right">${((q/totQtd)*100).toFixed(0)}%</td></tr>`).join('')}
-      </tbody></table></div>
-    </div>
-    <div class="card">
-      <div class="card-title">🚚 Por entregador</div>
-      <div class="tw"><table><thead><tr><th>Entregador</th><th style="text-align:center">Qtd</th><th style="text-align:right">Taxas</th></tr></thead><tbody>
-        ${entregOrd.map(([n,v])=>`<tr><td>${esc(n)}</td><td style="text-align:center;font-weight:700">${v.qtd}</td><td style="text-align:right">${$c(v.taxa)}</td></tr>`).join('')}
-      </tbody></table></div>
-    </div>
-  </div>
-
-  <div class="card">
-    <div class="card-title">🔄 Ocorrências detalhadas</div>
-    <div class="tw"><table>
-      <thead><tr>
-        <th>Data</th><th>Pedido</th><th>Cliente</th><th>Motivo</th>
-        <th>Entregador</th><th style="text-align:center">Tent.</th>
-        <th style="text-align:right">Taxa</th><th style="text-align:center">Cliente pagou?</th>
-      </tr></thead>
-      <tbody>
-        ${ocorrencias.map(r=>`<tr>
-          <td style="white-space:nowrap">${new Date(r.quando).toLocaleDateString('pt-BR')} <span style="color:var(--muted);font-size:11px">${new Date(r.quando).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'})}</span></td>
-          <td style="font-weight:700">${esc(String(r.pedido))}</td>
-          <td>${esc(r.cliente)}</td>
-          <td>${esc(r.motivo)}${r.detalhes?`<div style="font-size:10px;color:var(--muted)">${esc(r.detalhes)}</div>`:''}${r.mudouEnd?`<div style="font-size:10px;color:#7C3AED;font-weight:700">📍 endereço alterado</div>`:''}</td>
-          <td>${esc(r.entregador)}</td>
-          <td style="text-align:center">${r.tentativa}ª</td>
-          <td style="text-align:right;font-weight:700">${$c(r.taxa)}</td>
-          <td style="text-align:center">${r.taxaPaga?'<span class="tag t-green">Sim</span>':'<span class="tag t-red">Não</span>'}</td>
-        </tr>`).join('')}
-      </tbody>
-    </table></div>
-  </div>`}
-  `;
-})():''}
 
 <!-- TAB: GERAL -->
 ${tab==='geral'?`
@@ -2932,6 +2830,7 @@ ${tab==='entregadores'?(()=>{
     return analiseHtml + resumoHtml + detalheHtml;
   })();
 
+   if (subEntreg === 'reentregas') return `<div class="tabs" style="margin-bottom:14px;gap:5px;">${subBtn('delivery', '🚚 Delivery (com entregador)', totEntregasDel)}${subBtn('pickup', '🏪 Retirada e Balcão (sem entregador)', totEntregasPic)}${subBtn('rotas', '🗺️ Rotas', totEntregasDel)}${subBtn('reentregas', '🔄 Reentregas', '↺')}</div>`;
   return `
 <!-- Filtro EXCLUSIVO da aba Entregadores -->
 <div class="card" style="margin-bottom:12px;padding:10px 12px;background:linear-gradient(135deg,#EFF6FF,#fff);border:1px solid #BFDBFE;">
@@ -2962,6 +2861,7 @@ ${tab==='entregadores'?(()=>{
   ${subBtn('delivery', '🚚 Delivery (com entregador)', totEntregasDel)}
   ${subBtn('pickup',   '🏪 Retirada e Balcão (sem entregador)', totEntregasPic)}
   ${subBtn('rotas',    '🗺️ Rotas', totEntregasDel)}
+  ${subBtn('reentregas', '🔄 Reentregas', '↺')}
 </div>
 
 ${_rotasHtml}
@@ -3186,6 +3086,101 @@ ${subEntreg === 'delivery' ? `
 </div>
 `}
 `;
+})():''}
+
+<!-- TAB: REENTREGAS -->
+${(tab==='reentregas' || (tab==='entregadores' && S._relEntregSub==='reentregas'))?(()=>{
+  // Marcia (jul/2026): relatorio de reentregas — causa, pedido, entregador,
+  // taxa e se o CLIENTE pagou. Cada tentativa vira uma linha, filtrada pela
+  // DATA DA OCORRENCIA (nao a data do pedido — uma reentrega de julho num
+  // pedido de junho pertence a julho).
+  const ocorrencias = [];
+  (S.orders||[]).forEach(o => {
+    if (!Array.isArray(o.reentregas) || !o.reentregas.length) return;
+    o.reentregas.forEach((re, i) => {
+      if (!re) return;
+      const quando = re.date || o.updatedAt || o.createdAt;
+      if (!inPeriod(quando)) return;
+      ocorrencias.push({
+        pedido:     re.orderNumber || o.orderNumber || o.numero || String(o._id||'').slice(-5),
+        quando,
+        tentativa:  i + 1,
+        motivo:     re.motivo || re.motivoCompleto || '—',
+        detalhes:   re.detalhes || '',
+        entregador: re.driverName || '— (sem entregador)',
+        taxa:       Number(re.taxa) || 0,
+        taxaPaga:   re.taxaPaga === true,
+        mudouEnd:   !!re.enderecoNovo,
+        cliente:    o.clientName || o.client?.name || '—',
+      });
+    });
+  });
+  ocorrencias.sort((a,b) => new Date(b.quando) - new Date(a.quando));
+
+  const totQtd  = ocorrencias.length;
+  const totTaxa = ocorrencias.reduce((s,r)=>s+r.taxa,0);
+  const totPago = ocorrencias.filter(r=>r.taxaPaga).reduce((s,r)=>s+r.taxa,0);
+  const totLoja = totTaxa - totPago;
+
+  const porMotivo = {};
+  ocorrencias.forEach(r => { porMotivo[r.motivo] = (porMotivo[r.motivo]||0)+1; });
+  const motivosOrd = Object.entries(porMotivo).sort((a,b)=>b[1]-a[1]);
+
+  const porEntreg = {};
+  ocorrencias.forEach(r => {
+    if(!porEntreg[r.entregador]) porEntreg[r.entregador] = { qtd:0, taxa:0 };
+    porEntreg[r.entregador].qtd  += 1;
+    porEntreg[r.entregador].taxa += r.taxa;
+  });
+  const entregOrd = Object.entries(porEntreg).sort((a,b)=>b[1].qtd-a[1].qtd);
+
+  return `
+  <div class="g4" style="margin-bottom:14px;">
+    <div class="mc rose"><div class="mc-label">Reentregas no período</div><div class="mc-val">${totQtd}</div></div>
+    <div class="mc gold"><div class="mc-label">Total em taxas</div><div class="mc-val">${$c(totTaxa)}</div></div>
+    <div class="mc leaf"><div class="mc-label">Pago pelo cliente</div><div class="mc-val">${$c(totPago)}</div></div>
+    <div class="mc blue"><div class="mc-label">Absorvido pela loja</div><div class="mc-val">${$c(totLoja)}</div></div>
+  </div>
+
+  ${totQtd===0 ? `<div class="empty card"><div class="empty-icon">🔄</div><p>Nenhuma reentrega no período selecionado.</p></div>` : `
+  <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:14px;">
+    <div class="card">
+      <div class="card-title">📋 Causas mais frequentes</div>
+      <div class="tw"><table><thead><tr><th>Motivo</th><th style="text-align:center">Qtd</th><th style="text-align:right">%</th></tr></thead><tbody>
+        ${motivosOrd.map(([m,q])=>`<tr><td>${esc(m)}</td><td style="text-align:center;font-weight:700">${q}</td><td style="text-align:right">${((q/totQtd)*100).toFixed(0)}%</td></tr>`).join('')}
+      </tbody></table></div>
+    </div>
+    <div class="card">
+      <div class="card-title">🚚 Por entregador</div>
+      <div class="tw"><table><thead><tr><th>Entregador</th><th style="text-align:center">Qtd</th><th style="text-align:right">Taxas</th></tr></thead><tbody>
+        ${entregOrd.map(([n,v])=>`<tr><td>${esc(n)}</td><td style="text-align:center;font-weight:700">${v.qtd}</td><td style="text-align:right">${$c(v.taxa)}</td></tr>`).join('')}
+      </tbody></table></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-title">🔄 Ocorrências detalhadas</div>
+    <div class="tw"><table>
+      <thead><tr>
+        <th>Data</th><th>Pedido</th><th>Cliente</th><th>Motivo</th>
+        <th>Entregador</th><th style="text-align:center">Tent.</th>
+        <th style="text-align:right">Taxa</th><th style="text-align:center">Cliente pagou?</th>
+      </tr></thead>
+      <tbody>
+        ${ocorrencias.map(r=>`<tr>
+          <td style="white-space:nowrap">${new Date(r.quando).toLocaleDateString('pt-BR')} <span style="color:var(--muted);font-size:11px">${new Date(r.quando).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'})}</span></td>
+          <td style="font-weight:700">${esc(String(r.pedido))}</td>
+          <td>${esc(r.cliente)}</td>
+          <td>${esc(r.motivo)}${r.detalhes?`<div style="font-size:10px;color:var(--muted)">${esc(r.detalhes)}</div>`:''}${r.mudouEnd?`<div style="font-size:10px;color:#7C3AED;font-weight:700">📍 endereço alterado</div>`:''}</td>
+          <td>${esc(r.entregador)}</td>
+          <td style="text-align:center">${r.tentativa}ª</td>
+          <td style="text-align:right;font-weight:700">${$c(r.taxa)}</td>
+          <td style="text-align:center">${r.taxaPaga?'<span class="tag t-green">Sim</span>':'<span class="tag t-red">Não</span>'}</td>
+        </tr>`).join('')}
+      </tbody>
+    </table></div>
+  </div>`}
+  `;
 })():''}
 
 <!-- TAB: PRODUTOS -->
@@ -3442,15 +3437,16 @@ ${tab==='vendasUnidade'?(()=>{
   const porPag = {};
   const pagPorUnidade = {}; // { 'Pix': { 'CDLE': { qty, total }, 'Allegro': {...} } }
   lista.forEach(o => {
-    const pg = o.payment || o.paymentMethod || '—';
     const uni = unidadeDeVenda(o); // 06/jun/2026: por canal
+    for (const { forma: pg, valor: _vlr } of formasDoPedido(o)) { // múltiplo dividido (Marcia 02/dez)
     if (!porPag[pg]) porPag[pg] = { qty:0, total:0 };
     porPag[pg].qty++;
-    porPag[pg].total += (o.total||0);
+    porPag[pg].total += _vlr;
     if (!pagPorUnidade[pg]) pagPorUnidade[pg] = {};
     if (!pagPorUnidade[pg][uni]) pagPorUnidade[pg][uni] = { qty:0, total:0 };
     pagPorUnidade[pg][uni].qty++;
-    pagPorUnidade[pg][uni].total += (o.total||0);
+    pagPorUnidade[pg][uni].total += _vlr;
+    }
   });
 
   const allPagamentos = ['Pix','Cartão','Cartão Crédito','Cartão Débito','Dinheiro','Pagar na Entrega','Boleto'];
@@ -3798,10 +3794,7 @@ ${tab==='caixa'?(()=>{
     const out = {};
     let total = 0, qty = 0;
     ordersDoCaixa(reg).forEach(o => {
-      const pg = o.payment || o.paymentMethod || '—';
-      if (!out[pg]) out[pg] = { qty: 0, total: 0 };
-      out[pg].qty++;
-      out[pg].total += (o.total||0);
+      somarPorForma(out, o); // múltiplo dividido nas formas
       total += (o.total||0); qty++;
     });
     return { porPagto: out, totalVendas: total, qtyPedidos: qty };
@@ -4146,6 +4139,8 @@ ${tab==='montagens'?(()=>{
 ${tab==='operacao'?renderTabOperacao(period, periodLabel):''}
 
 ${tab==='picos'?renderTabPicos(period, periodLabel, unit):''}
+
+${tab==='evolucao'?renderTabEvolucao():''}
 
 ${tab==='altademanda'?renderTabAltaDemanda():''}
 
@@ -6826,8 +6821,159 @@ function renderTabPicos(period, periodLabel, unit) {
       }).join('')}</tr>`).join('')}
     </table></div>
   </div>` : '';
-  return resumo + barras + mapa;
+  return _picosVendasHtml(P) + resumo + barras + mapa;
 }
+// 💰 Vendas por horário (Marcia 02/dez): quantidade, faturamento e ticket de cada
+// hora (pela hora em que a venda foi LANÇADA), média por dia e leitura pronta.
+function _picosVendasHtml(P) {
+  const V = P.vendas; if (!V || !V.total) return '';
+  const dias = Math.max(1, P.dias || 1);
+  const hs = V.porHora.map((x, h) => ({ h, n: x.n, v: x.v, t: x.n ? x.v / x.n : 0 })).filter(x => x.n > 0 && x.h >= 6 && x.h <= 22);
+  const topN = [...hs].sort((a, b) => b.n - a.n).slice(0, 3).map(x => x.h);
+  const topV = [...hs].sort((a, b) => b.v - a.v).slice(0, 3).map(x => x.h);
+  const relevantes = hs.filter(x => x.n >= Math.max(5, V.total * 0.02));
+  const topT = [...relevantes].sort((a, b) => b.t - a.t).slice(0, 2).map(x => x.h);
+  const maxN = Math.max(1, ...hs.map(x => x.n)), maxV = Math.max(1, ...hs.map(x => x.v));
+  const pct = (n) => (n * 100).toFixed(1).replace('.', ',') + '%';
+  const med = (n) => (Math.round(n / dias * 10) / 10).toString().replace('.', ',');
+  const ticketGeral = V.valor / V.total;
+  // manhã (até 12h) x tarde (12–18h) x noite
+  const faixa = (a, b) => hs.filter(x => x.h >= a && x.h < b).reduce((t, x) => ({ n: t.n + x.n, v: t.v + x.v }), { n: 0, v: 0 });
+  const F = [['🌅 Manhã (6h–12h)', faixa(6, 12)], ['☀️ Tarde (12h–18h)', faixa(12, 18)], ['🌙 Noite (18h–23h)', faixa(18, 23)]];
+  const fracos = hs.filter(x => x.h >= 8 && x.h <= 18).sort((a, b) => a.n - b.n).slice(0, 2).map(x => x.h);
+  const leitura = [
+    `🔥 Mais pedidos: <b>${topN.map(h => h + 'h').join(', ')}</b> — é onde a equipe de atendimento precisa estar completa.`,
+    `💰 Mais faturamento: <b>${topV.map(h => h + 'h').join(', ')}</b>.`,
+    topT.length ? `💎 Ticket mais alto: <b>${topT.map(h => h + 'h (' + $c(hs.find(x => x.h === h).t) + ')').join(', ')}</b> — bom horário pra oferecer produtos premium e adicionais.` : '',
+    fracos.length ? `🐢 Horários mais fracos no expediente: <b>${fracos.map(h => h + 'h').join(', ')}</b> — dá pra usar pra montar antecipado, repor estoque ou disparar campanhas/status no WhatsApp.` : '',
+  ].filter(Boolean);
+  return `<div class="card" style="border-top:4px solid #B45309;">
+    <div style="font-weight:900;font-size:15px;margin-bottom:2px;">💰 Vendas por horário — quantidade, faturamento e ticket</div>
+    <div style="font-size:11px;color:var(--muted);margin-bottom:10px;">Vendas pagas pela hora em que foram lançadas · ${V.total} vendas · ${$c(V.valor)} · ticket médio ${$c(ticketGeral)} · média por dia = total ÷ ${dias} dia(s).</div>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px;margin-bottom:10px;">${F.map(([l, x]) => `<div style="background:#FFFBEB;border:1px solid #FDE68A;border-radius:10px;padding:8px 10px;"><div style="font-size:12px;font-weight:800;">${l}</div><div style="font-size:12px;">${x.n} vendas (${pct(x.n / V.total)}) · ${$c(x.v)}</div><div style="font-size:11px;color:var(--muted);">ticket ${x.n ? $c(x.v / x.n) : '—'}</div></div>`).join('')}</div>
+    <div style="overflow-x:auto;"><table style="width:100%;font-size:12px;border-collapse:collapse;min-width:560px;">
+      <thead><tr style="background:#FAFAFA;"><th style="padding:6px;text-align:left;">Hora</th><th style="padding:6px;text-align:left;">Vendas</th><th style="padding:6px;text-align:right;">Média/dia</th><th style="padding:6px;text-align:left;">Faturamento</th><th style="padding:6px;text-align:right;">Ticket</th><th style="padding:6px;text-align:right;">% vendas</th></tr></thead>
+      <tbody>${hs.map(x => `<tr style="border-top:1px solid #F1F5F9;">
+        <td style="padding:5px 6px;font-weight:800;white-space:nowrap;">${x.h}h ${topN.includes(x.h) ? '🔥' : ''}${topV.includes(x.h) ? '💰' : ''}${topT.includes(x.h) ? '💎' : ''}</td>
+        <td style="padding:5px 6px;min-width:110px;"><div style="display:flex;align-items:center;gap:6px;"><div style="height:9px;width:${(x.n / maxN * 100).toFixed(1)}%;max-width:90px;min-width:2px;background:#9F1239;border-radius:3px;"></div><b>${x.n}</b></div></td>
+        <td style="padding:5px 6px;text-align:right;">${med(x.n)}</td>
+        <td style="padding:5px 6px;min-width:140px;"><div style="display:flex;align-items:center;gap:6px;"><div style="height:9px;width:${(x.v / maxV * 100).toFixed(1)}%;max-width:90px;min-width:2px;background:#15803D;border-radius:3px;"></div>${$c(x.v)}</div></td>
+        <td style="padding:5px 6px;text-align:right;font-weight:700;color:${x.t >= ticketGeral ? '#15803D' : '#B45309'};">${$c(x.t)}</td>
+        <td style="padding:5px 6px;text-align:right;">${pct(x.n / V.total)}</td></tr>`).join('')}</tbody>
+    </table></div>
+    <div style="font-size:11px;color:var(--muted);margin-top:6px;">🔥 mais vendas · 💰 mais faturamento · 💎 ticket mais alto (horários com volume relevante). Ticket em verde = acima da média do período.</div>
+    <div style="background:#F8FAFC;border:1px solid #E2E8F0;border-radius:10px;padding:10px 12px;margin-top:10px;font-size:12.5px;line-height:1.7;"><b>📌 Leitura para a operação</b><br>${leitura.join('<br>')}</div>
+  </div>`;
+}
+
+// ── 📈 EVOLUÇÃO E PROJEÇÃO (Marcia 02/dez) ─────────────────────────────────
+const _CANAL_NOME = { cdle: '💬 WhatsApp / CD', site: '🌐 Site', loja2: '🏪 Balcão (Novo Aleixo)', ifood: '🛵 iFood', giuliana: '💼 Giuliana', outros: 'Outros' };
+const _MES_NOME = (ym) => { const [y, m] = ym.split('-').map(Number); return ['jan','fev','mar','abr','mai','jun','jul','ago','set','out','nov','dez'][m - 1] + '/' + String(y).slice(2); };
+function renderTabEvolucao() {
+  if (!S._evo && !S._evoCarregando) {
+    S._evoCarregando = true; S._evoErro = '';
+    GET('/relatorios/evolucao?meses=12').then(r => { S._evo = r; }).catch(e => { S._evoErro = e.message || 'Erro ao carregar'; })
+      .finally(() => { S._evoCarregando = false; import('../main.js').then(m => m.render()).catch(() => {}); });
+  }
+  if (S._evoErro) return `<div class="card" style="color:var(--red);">⚠️ ${esc(S._evoErro)}</div>`;
+  if (!S._evo) return '<div class="card" style="text-align:center;padding:30px;color:var(--muted);">⏳ Calculando a evolução dos últimos meses…</div>';
+  const E = S._evo, L = E.meses.filter(m => m.pedidos > 0), P = E.projecao;
+  if (!L.length) return '<div class="card">Sem vendas no período.</div>';
+  const atual = L[L.length - 1], completos = L.filter(m => m.mes !== P.mes);
+  const ult = completos[completos.length - 1], ant = completos[completos.length - 2];
+  const media3 = (fn, ate = completos.length - 1) => { const a = completos.slice(Math.max(0, ate - 3), ate); return a.length ? a.reduce((t, m) => t + fn(m), 0) / a.length : 0; };
+  const varPct = (a, b) => b ? ((a - b) / b * 100) : 0;
+  const seta = (v) => `<span style="font-weight:800;color:${v >= 0 ? '#15803D' : '#B91C1C'};">${v >= 0 ? '▲' : '▼'} ${Math.abs(v).toFixed(1).replace('.', ',')}%</span>`;
+
+  // Projeção
+  const pctMeta = P.metaRealista ? P.projetado / P.metaRealista * 100 : 0;
+  const faltaR = Math.max(0, P.metaRealista - P.realizado), faltaA = Math.max(0, P.metaAgressiva - P.realizado);
+  const porDiaR = P.diasAbertosRestantes ? faltaR / P.diasAbertosRestantes : 0, porDiaA = P.diasAbertosRestantes ? faltaA / P.diasAbertosRestantes : 0;
+  const ritmoAtualDia = P.diasAbertosRestantes ? Math.max(0, P.projetado - P.realizado) / P.diasAbertosRestantes : 0;
+  const corP = pctMeta >= 100 ? '#15803D' : pctMeta >= 90 ? '#B45309' : '#B91C1C';
+  const proj = `<div class="card" style="border-top:4px solid ${corP};">
+    <div style="font-weight:900;font-size:15px;">🔮 Projeção de ${_MES_NOME(P.mes)}</div>
+    <div style="font-size:11px;color:var(--muted);margin-bottom:10px;">Pelo ritmo das últimas 8 semanas de cada canal em cada dia da semana; dia ou canal fechado na meta não soma.</div>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;">
+      <div><div style="font-size:11px;color:var(--muted);">Vendido até agora</div><div style="font-size:20px;font-weight:900;">${$c(P.realizado)}</div><div style="font-size:11px;color:var(--muted);">meta até hoje ${$c(P.metaAteHoje)}</div></div>
+      <div><div style="font-size:11px;color:var(--muted);">Projeção do mês</div><div style="font-size:20px;font-weight:900;color:${corP};">${$c(P.projetado)}</div><div style="font-size:11px;color:var(--muted);">${pctMeta.toFixed(0)}% da meta realista</div></div>
+      <div><div style="font-size:11px;color:var(--muted);">Meta realista / agressiva</div><div style="font-size:16px;font-weight:800;">${$c(P.metaRealista)} · ${$c(P.metaAgressiva)}</div></div>
+      <div><div style="font-size:11px;color:var(--muted);">Precisa por dia aberto (${P.diasAbertosRestantes})</div><div style="font-size:16px;font-weight:800;">${$c(porDiaR)} <span style="font-size:11px;color:var(--muted);">realista</span></div><div style="font-size:12px;">${$c(porDiaA)} agressiva · ritmo atual ${$c(ritmoAtualDia)}</div></div>
+    </div></div>`;
+
+  // Gráfico mensal (barras = faturamento; número em cima; ticket embaixo)
+  const W = 640, H = 210, pad = 30, n = L.length, bw = (W - pad * 2) / n * 0.62, maxF = Math.max(...L.map(m => m.faturamento), P.projetado || 0);
+  const x = (i) => pad + (W - pad * 2) / n * (i + 0.5);
+  const yv = (v) => H - 40 - (v / maxF) * (H - 70);
+  const graf = `<div class="card"><div style="font-weight:900;font-size:15px;margin-bottom:6px;">📊 Faturamento mês a mês</div>
+    <svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;max-height:280px;">
+      ${L.map((m, i) => { const proj = m.mes === P.mes; return `
+        ${proj && P.projetado > m.faturamento ? `<rect x="${x(i) - bw / 2}" y="${yv(P.projetado)}" width="${bw}" height="${yv(m.faturamento) - yv(P.projetado)}" fill="none" stroke="#9F1239" stroke-dasharray="4 3" rx="3"/>` : ''}
+        <rect x="${x(i) - bw / 2}" y="${yv(m.faturamento)}" width="${bw}" height="${H - 40 - yv(m.faturamento)}" fill="${proj ? '#F9A8C9' : '#9F1239'}" rx="3"/>
+        <text x="${x(i)}" y="${yv(Math.max(m.faturamento, proj ? P.projetado : 0)) - 5}" text-anchor="middle" font-size="10" font-weight="700" fill="#1E293B">${Math.round((proj ? P.projetado : m.faturamento) / 1000)}k${proj ? '*' : ''}</text>
+        <text x="${x(i)}" y="${H - 24}" text-anchor="middle" font-size="10.5" fill="#475569">${_MES_NOME(m.mes)}</text>
+        <text x="${x(i)}" y="${H - 10}" text-anchor="middle" font-size="9.5" fill="#B45309">${Math.round(m.ticket)}</text>`; }).join('')}
+    </svg>
+    <div style="font-size:11px;color:var(--muted);">Número em cima = faturamento (mil R$). Em laranja embaixo = ticket médio. * mês atual: barra clara = vendido até agora; contorno tracejado = projeção.</div></div>`;
+
+  // Tabela mês a mês
+  const tab = `<div class="card"><div style="font-weight:900;font-size:15px;margin-bottom:6px;">🗓️ Comparativo mês a mês</div>
+    <div style="overflow-x:auto;"><table style="width:100%;font-size:12px;border-collapse:collapse;min-width:560px;">
+      <thead><tr style="background:#FAFAFA;"><th style="padding:6px;text-align:left;">Mês</th><th style="padding:6px;text-align:right;">Pedidos</th><th style="padding:6px;text-align:right;">Faturamento</th><th style="padding:6px;text-align:right;">vs mês anterior</th><th style="padding:6px;text-align:right;">Ticket</th><th style="padding:6px;text-align:right;">Itens/pedido</th><th style="padding:6px;text-align:right;">Média/dia</th></tr></thead>
+      <tbody>${L.map((m, i) => { const p = L[i - 1]; return `<tr style="border-top:1px solid #F1F5F9;${m.mes === P.mes ? 'background:#FDF2F8;' : ''}">
+        <td style="padding:5px 6px;font-weight:800;">${_MES_NOME(m.mes)}${m.mes === P.mes ? ' (parcial)' : ''}</td>
+        <td style="padding:5px 6px;text-align:right;">${m.pedidos}</td>
+        <td style="padding:5px 6px;text-align:right;font-weight:700;">${$c(m.faturamento)}</td>
+        <td style="padding:5px 6px;text-align:right;">${p && m.mes !== P.mes ? seta(varPct(m.faturamento, p.faturamento)) : '—'}</td>
+        <td style="padding:5px 6px;text-align:right;">${$c(m.ticket)}</td>
+        <td style="padding:5px 6px;text-align:right;">${String(m.itensPorPedido).replace('.', ',')}</td>
+        <td style="padding:5px 6px;text-align:right;">${m.diasComVenda ? $c(m.faturamento / m.diasComVenda) : '—'}</td></tr>`; }).join('')}</tbody></table></div></div>`;
+
+  // Canais: último mês completo vs anterior e vs média de 3 meses
+  const canais = Object.keys(_CANAL_NOME).filter(c => completos.some(m => m.canais[c]));
+  const fc = (m, c) => m?.canais?.[c]?.faturamento || 0;
+  const canaisHtml = ult ? `<div class="card"><div style="font-weight:900;font-size:15px;margin-bottom:6px;">🛍️ Canais — o que subiu e o que caiu</div>
+    <div style="overflow-x:auto;"><table style="width:100%;font-size:12px;border-collapse:collapse;min-width:520px;">
+      <thead><tr style="background:#FAFAFA;"><th style="padding:6px;text-align:left;">Canal</th>${completos.slice(-4).map(m => `<th style="padding:6px;text-align:right;">${_MES_NOME(m.mes)}</th>`).join('')}<th style="padding:6px;text-align:right;">vs mês ant.</th><th style="padding:6px;text-align:right;">vs média 3m</th><th style="padding:6px;text-align:right;">% do total</th></tr></thead>
+      <tbody>${canais.map(c => `<tr style="border-top:1px solid #F1F5F9;"><td style="padding:5px 6px;font-weight:700;">${_CANAL_NOME[c]}</td>${completos.slice(-4).map(m => `<td style="padding:5px 6px;text-align:right;">${$c(fc(m, c))}</td>`).join('')}
+        <td style="padding:5px 6px;text-align:right;">${seta(varPct(fc(ult, c), fc(ant, c)))}</td>
+        <td style="padding:5px 6px;text-align:right;">${seta(varPct(fc(ult, c), media3(m => fc(m, c), completos.length - 1)))}</td>
+        <td style="padding:5px 6px;text-align:right;">${ult.faturamento ? (fc(ult, c) / ult.faturamento * 100).toFixed(1).replace('.', ',') + '%' : '—'}</td></tr>`).join('')}</tbody></table></div></div>` : '';
+
+  // Sugestões automáticas
+  const sug = [];
+  if (P.metaRealista) {
+    if (P.projetado < P.metaRealista) sug.push(`🎯 No ritmo atual o mês fecha em <b>${$c(P.projetado)}</b>, <b>${$c(P.metaRealista - P.projetado)}</b> abaixo da meta realista. Para chegar lá, cada dia aberto precisa render <b>${$c(porDiaR)}</b> (hoje o ritmo é ${$c(ritmoAtualDia)}): reforce campanhas nos canais que mais crescem e o pós-venda de clientes antigos.`);
+    else sug.push(`🎯 O ritmo atual leva a <b>${$c(P.projetado)}</b>, acima da meta realista — mantenha o que está funcionando e mire a agressiva (${$c(P.metaAgressiva)}).`);
+  }
+  if (ult) {
+    for (const c of canais) {
+      const v = varPct(fc(ult, c), media3(m => fc(m, c), completos.length - 1));
+      if (fc(ult, c) < 1000) continue;
+      if (v >= 15) sug.push(`📈 <b>${_CANAL_NOME[c]}</b> cresceu ${v.toFixed(0)}% sobre a média dos 3 meses anteriores — está funcionando: vale manter/aumentar o investimento nesse canal.`);
+      if (v <= -10) sug.push(`📉 <b>${_CANAL_NOME[c]}</b> caiu ${Math.abs(v).toFixed(0)}% sobre a média dos 3 meses anteriores — revisar anúncios, tempo de resposta e vitrine desse canal.`);
+    }
+    const tv = varPct(ult.ticket, media3(m => m.ticket, completos.length - 1));
+    if (tv <= -5) sug.push(`🧾 O ticket médio caiu ${Math.abs(tv).toFixed(0)}% (${$c(ult.ticket)}). Ofereça adicionais (chocolate, balão, polaroid) no fechamento de toda venda e destaque produtos de maior valor.`);
+    else if (tv >= 5) sug.push(`🧾 O ticket médio subiu ${tv.toFixed(0)}% (${$c(ult.ticket)}) — bom sinal de upsell; mantenha as sugestões de adicionais.`);
+    if (ult.itensPorPedido && ult.itensPorPedido < 1.6) sug.push(`➕ Em média só <b>${String(ult.itensPorPedido).replace('.', ',')}</b> item por pedido. Subir para 1,6 com um adicional a cada 4 vendas aumentaria o faturamento sem precisar de mais clientes.`);
+    // dia da semana mais fraco do último mês completo (média por ocorrência)
+    const cont = Array(7).fill(0); const [yy, mm] = ult.mes.split('-').map(Number); const nd = new Date(yy, mm, 0).getDate();
+    for (let d = 1; d <= nd; d++) cont[new Date(yy, mm - 1, d).getDay()]++;
+    const medDow = ult.porDiaSemana.map((v, w) => ({ w, v: cont[w] ? v / cont[w] : 0 })).filter(x => x.v > 0 && x.w !== 0);
+    if (medDow.length > 2) {
+      const fraco = medDow.sort((a, b) => a.v - b.v)[0], forte = medDow[medDow.length - 1];
+      const nomes = ['domingo','segunda','terça','quarta','quinta','sexta','sábado'];
+      sug.push(`📅 Em ${_MES_NOME(ult.mes)}, <b>${nomes[fraco.w]}</b> foi o dia mais fraco (média ${$c(fraco.v)}) e <b>${nomes[forte.w]}</b> o mais forte (${$c(forte.v)}). Programe promoções relâmpago e disparos para ${nomes[fraco.w]}; e escala completa em ${nomes[forte.w]}.`);
+    }
+  }
+  const sugHtml = `<div class="card" style="background:#F8FAFC;border:1.5px solid #CBD5E1;"><div style="font-weight:900;font-size:15px;margin-bottom:6px;">💡 Sugestões</div>
+    <div style="font-size:12.5px;line-height:1.7;">${sug.length ? sug.map(x => '<div style="margin-bottom:6px;">' + x + '</div>').join('') : 'Sem alertas no momento.'}</div>
+    <div style="font-size:11px;color:var(--muted);margin-top:6px;">Faturamento = vendas com pagamento confirmado, no dia da aprovação (mesma regra das metas e comissões). Atualiza a cada 10 min.</div></div>`;
+
+  return proj + sugHtml + graf + tab + canaisHtml;
+}
+
 window.relPicosMet = (k) => { S._picosMet = k; import('../main.js').then(m => m.render()); };
 window.relPicosMapa = (k) => { S._picosMapa = k; import('../main.js').then(m => m.render()); };
 

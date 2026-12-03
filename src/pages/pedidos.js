@@ -1,3 +1,4 @@
+import { formasDoPedido, somarPorForma } from '../utils/formasPagamento.js';
 import { S, BAIRROS_MANAUS, DELIVERY_FEES } from '../state.js';
 import { $c, $d, sc, ini, esc, fmtOrderNum, normalizePaymentStatus, PAY_STATUS_OPTIONS } from '../utils/formatters.js';
 import { GET, PUT, PATCH, DELETE, POST } from '../services/api.js';
@@ -1164,12 +1165,7 @@ ${(() => {
   const ticketMedio = aprovados.length ? totalAprovado / aprovados.length : 0;
   // Breakdown por forma de pagamento
   const porPag = {};
-  for (const o of aprovados) {
-    const p = o.payment || '—';
-    if (!porPag[p]) porPag[p] = { count:0, total:0 };
-    porPag[p].count++;
-    porPag[p].total += Number(o.total)||0;
-  }
+  for (const o of aprovados) somarPorForma(porPag, o, 'count'); // múltiplo dividido nas formas (Marcia 02/dez)
   return `
 <div class="card" style="background:linear-gradient(135deg,#F0FDF4,#ECFDF5);border:1px solid #BBF7D0;margin-bottom:14px;">
   <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:10px;">
