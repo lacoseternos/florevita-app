@@ -1945,6 +1945,19 @@ export function renderRelatorios(){
       })
     : []; // usado na aba Vendas por Unidade (a aba Geral tem comparativo próprio)
 
+  // 💡 Leitura (Produtos / Vendas por Unidade): período anterior com a MESMA
+  // regra da aba Geral — mesmos dias do período anterior, venda pela data de
+  // aprovação do pagamento, pedidos do período anterior carregados sob demanda.
+  const _leitPrev = (tab === 'produtos' || tab === 'vendasUnidade') ? (() => {
+    const ymdV = (o) => _dManaus(_dataVenda(o));
+    const F = _gFaixasPeriodo(period, dt1Str, dt2Str, validos, ymdV);
+    const carregando = _relLoading ? true : _gGarantePrev(F.prev, unit);
+    const prevV = F.prev
+      ? base.filter(o => { if (!isVendaRealizada(o)) return false; const d = ymdV(o); return d && d >= F.prev[0] && d <= F.prev[1]; })
+      : [];
+    return { prev: F.prev, prevTxt: F.prev ? F.prevLabel : '', carregando, temPrev: !!F.prev && !carregando, prevValidos: prevV };
+  })() : null;
+
   const tabBtn=(k,l)=>`<button class="tab ${tab===k?'active':''}" data-rel-tab="${k}">${l}</button>`;
 
   return`
@@ -2026,6 +2039,77 @@ ${tab==='usuarios'?(()=>{
   const subTab = S._relUsuariosSub || 'resumo'; // resumo | detalhe
   const subBtn = (k, label) => `<button type="button" class="tab ${subTab===k?'active':''}" data-rel-usuarios-sub="${k}" style="font-size:12px;">${label}</button>`;
 
+  // ── 💡 Leitura da equipe (Marcia 02/dez) — mesma fonte das comissões ──
+  const _leituraUsu = (() => {
+    if (subTab !== 'resumo' || _relLoading || !_comRel.lista) return '';
+    const vend = byUser.filter(u => (Number(u.vendas) || 0) > 0);
+    if (!vend.length) return '';
+    const totFat = vend.reduce((s, u) => s + (Number(u.fatVendas) || 0), 0);
+    const totN = vend.reduce((s, u) => s + (Number(u.vendas) || 0), 0);
+    const tk = (u) => u.vendas ? (Number(u.fatVendas) || 0) / u.vendas : 0;
+    const F = _gFaixasPeriodo(period, dt1Str, dt2Str, validos, o => _dManaus(_dataVenda(o)));
+    const comPrev = F.prev ? comissoesDoPeriodo(F.prev[0], F.prev[1]) : null;
+    const listaPrev = comPrev && Array.isArray(comPrev.lista) ? comPrev.lista : null;
+    const temPrev = !!listaPrev;
+    const prevTxt = F.prev ? F.prevLabel : '';
+    const antDe = (u) => {
+      if (!temPrev) return 0;
+      const it = u.colab ? daColab(listaPrev, u.colab)
+        : listaPrev.find(l => String(l.nome || '').toLowerCase() === String(u.name || '').toLowerCase());
+      return Number(statsDeItem(it).fatVendas) || 0;
+    };
+    const fr = [];
+    const ord = [...vend].sort((a, b) => (b.fatVendas || 0) - (a.fatVendas || 0));
+    const top = ord[0];
+    const share = totFat > 0 ? (top.fatVendas || 0) / totFat * 100 : 0;
+    fr.push(`🏆 <b>${esc(top.name)}</b> lidera em vendas: <b>${$c(top.fatVendas || 0)}</b> em ${top.vendas} venda(s)${vend.length >= 2 ? ` — ${_gPct(share, 0)} do total vendido pela equipe (${$c(totFat)})` : ''}.${vend.length >= 3 && share >= 50 ? ' Concentração alta em uma pessoa só.' : ''}`);
+    if (temPrev) {
+      const linhas = byUser.map(u => ({ u, a: Number(u.fatVendas) || 0, b: antDe(u) })).filter(x => x.a > 0 || x.b > 0);
+      const totAnt = linhas.reduce((s, x) => s + x.b, 0);
+      if (totAnt > 0 && !selColab) {
+        const d = (totFat - totAnt) / totAnt * 100;
+        fr.push(`${d >= 0 ? '📈' : '📉'} A equipe vendeu <b>${$c(totFat)}</b> (${totN} vendas) contra ${$c(totAnt)} em ${esc(prevTxt)} — ${d >= 0 ? 'alta' : 'queda'} de ${_gPct(Math.abs(d), 0)}.`);
+      }
+      const lim = Math.max(totFat, totAnt) * 0.05;
+      const ds = linhas.filter(x => Math.max(x.a, x.b) >= lim).map(x => ({ ...x, d: x.a - x.b, p: x.b > 0 ? (x.a - x.b) / x.b * 100 : null }));
+      const sobe = ds.filter(x => x.d > 0 && (x.p == null || x.p >= 5)).sort((a, b) => b.d - a.d)[0];
+      const desce = ds.filter(x => x.d < 0 && x.p != null && x.p <= -5).sort((a, b) => a.d - b.d)[0];
+      if (sobe) fr.push(`🚀 Quem mais cresceu: <b>${esc(sobe.u.name)}</b> — ${$c(sobe.a)} contra ${$c(sobe.b)} em ${esc(prevTxt)} (+${$c(sobe.d)}${sobe.p != null ? `, +${_gPct(sobe.p, 0)}` : ''}).`);
+      if (desce) fr.push(`⚠️ Quem mais caiu: <b>${esc(desce.u.name)}</b> — ${$c(desce.a)} contra ${$c(desce.b)} em ${esc(prevTxt)} (−${$c(-desce.d)}, −${_gPct(Math.abs(desce.p), 0)}). Vale entender o motivo.`);
+    }
+    const elig = vend.filter(u => u.vendas >= 5);
+    const tkEq = totN ? totFat / totN : 0;
+    if (elig.length >= 2) {
+      const hi = [...elig].sort((a, b) => tk(b) - tk(a))[0];
+      fr.push(`🧾 Maior ticket médio: <b>${esc(hi.name)}</b> com ${$c(tk(hi))} por venda (média da equipe ${$c(tkEq)}).`);
+    }
+    // Adicionais por vendedora — pedidos válidos do período em que ela é a vendedora
+    // (mesma regra de atribuição do colabStats: vendedor*, senão quem criou).
+    const isAd = makeIsAdicional(S.products);
+    const ehDela = (c, o) => _isMine(c, o.vendedorId, o.vendedorEmail, o.vendedorNome)
+      || (!o.vendedorId && _isMine(c, o.createdById, o.createdByEmail, o.createdByName, o.criadoPorId, o.criadoPorEmail, o.criadoPorNome, o.createdBy, o.criadoPor));
+    const temAd = (o) => (Array.isArray(o.items) ? o.items : []).some(i => isAd(i));
+    const comItens = validos.filter(o => Array.isArray(o.items) && o.items.length);
+    const pctEq = comItens.length ? comItens.filter(temAd).length / comItens.length * 100 : 0;
+    let fraseAd = '';
+    if (pctEq > 0) {
+      const porV = elig.filter(u => u.colab).map(u => {
+        const ped = comItens.filter(o => ehDela(u.colab, o));
+        return { u, n: ped.length, pct: ped.length ? ped.filter(temAd).length / ped.length * 100 : 0 };
+      }).filter(x => x.n >= 5);
+      if (porV.length >= 2) {
+        const lo = [...porV].sort((a, b) => a.pct - b.pct)[0];
+        if (lo.pct < pctEq * 0.7) fraseAd = `🛍️ <b>${esc(lo.u.name)}</b> incluiu adicional em só ${_gPct(lo.pct, 0)} das vendas (equipe: ${_gPct(pctEq, 0)}) — oportunidade de oferecer chocolate, balão ou cartão no fechamento.`;
+      }
+    }
+    if (fraseAd) fr.push(fraseAd);
+    else if (elig.length >= 2 && tkEq > 0) {
+      const lo = [...elig].sort((a, b) => tk(a) - tk(b))[0];
+      if (tk(lo) < tkEq * 0.8) fr.push(`🛍️ <b>${esc(lo.name)}</b> tem o menor ticket médio (${$c(tk(lo))} contra ${$c(tkEq)} da equipe) — oportunidade de sugerir adicionais.`);
+    }
+    return _leituraCard('💡 Leitura da equipe', fr, `Vendas e faturamento por pessoa vêm da mesma função das comissões${temPrev ? `; comparação com os mesmos dias de ${esc(prevTxt)}` : (comPrev && comPrev.carregando ? ' (carregando o período anterior…)' : '')}.`);
+  })();
+
   return `
 <div style="display:flex;gap:8px;margin-bottom:14px;flex-wrap:wrap;align-items:center;">
   <select class="fi" id="rel-colab-filter" style="width:auto;min-width:220px;">
@@ -2039,6 +2123,8 @@ ${tab==='usuarios'?(()=>{
   ${subBtn('resumo',  '📊 Resumo (todos)')}
   ${subBtn('detalhe', '📋 Detalhe Individual (dia a dia)')}
 </div>
+
+${_leituraUsu}
 
 ${subTab === 'resumo' ? `
 <div class="card">
@@ -2450,7 +2536,49 @@ ${tab==='entregadores'?(()=>{
     return analiseHtml + resumoHtml + detalheHtml;
   })();
 
-   if (subEntreg === 'reentregas') return `<div class="tabs" style="margin-bottom:14px;gap:5px;">${subBtn('delivery', '🚚 Delivery (com entregador)', totEntregasDel)}${subBtn('pickup', '🏪 Retirada e Balcão (sem entregador)', totEntregasPic)}${subBtn('rotas', '🗺️ Rotas', totEntregasDel)}${subBtn('reentregas', '🔄 Reentregas', '↺')}</div>`;
+  // ── 💡 Leitura das entregas (Marcia 02/dez) ──
+  const _leituraEnt = (() => {
+    if (_relLoading || (!totEntregasDel && !totEntregasPic)) return '';
+    const noPer = (ts) => {
+      if (!ts) return false;
+      if (!usaFiltroProprio) return inPeriod(ts);
+      const dt = new Date(ts);
+      if (isNaN(dt.getTime())) return false;
+      if (entregIni && dt < entregIni) return false;
+      if (entregFim && dt > entregFim) return false;
+      return true;
+    };
+    const ehPick = (o) => { const t = String(o.type || o.tipo || '').toLowerCase(); return t === 'retirada' || t === 'balcao' || t === 'balcão' || t.includes('retir') || t.includes('balc'); };
+    const delOrders = base.filter(o => o.status === 'Entregue' && !entregaFutura(o) && !ehPick(o) && noPer(dataEntregaRef(o)));
+    const ehSem = (n) => n === '🚚 Sem entregador (delivery)' || n === 'Sem entregador';
+    const reais = entradasDel.filter(([n, v]) => (v.entregas || 0) > 0 && !ehSem(n)).sort((a, b) => b[1].entregas - a[1].entregas);
+    const semEnt = entradasDel.filter(([n]) => ehSem(n)).reduce((s, [, v]) => s + (v.entregas || 0), 0);
+    const fr = [];
+    if (reais[0] && totEntregasDel > 0) {
+      const [n, v] = reais[0];
+      const share = v.entregas / totEntregasDel * 100;
+      fr.push(`🏆 <b>${esc(n)}</b> foi quem mais entregou: <b>${v.entregas}</b> entrega(s)${reais.length >= 2 ? ` — ${_gPct(share, 0)} das ${totEntregasDel} entregas delivery` : ''}.`);
+      if (reais.length >= 2 && share >= 50) fr.push(`⚠️ Concentração: mais da metade das entregas ficou com <b>${esc(n)}</b> — vale distribuir melhor as rotas ou ter um entregador reserva.`);
+    }
+    const dias = new Set(delOrders.map(o => _dManaus(dataEntregaRef(o))).filter(Boolean));
+    if (dias.size >= 2 && delOrders.length) fr.push(`📅 Média de <b>${_gNum(delOrders.length / dias.size, 1)} entregas por dia</b> (${delOrders.length} entregas em ${dias.size} dias com entrega)${reais.length ? `, ${reais.length} entregador(es) com entrega no período` : ''}.`);
+    const reOc = [];
+    (S.orders || []).forEach(o => (Array.isArray(o.reentregas) ? o.reentregas : []).forEach(re => {
+      if (!re) return;
+      if (noPer(re.date || o.updatedAt || o.createdAt)) reOc.push(String(re.driverName || '').trim());
+    }));
+    if (reOc.length) {
+      const por = {};
+      reOc.forEach(n => { if (n) por[n] = (por[n] || 0) + 1; });
+      const topR = Object.entries(por).sort((a, b) => b[1] - a[1])[0];
+      fr.push(`🔄 ${reOc.length} reentrega(s) no período${delOrders.length ? ` (${_gPct(reOc.length / delOrders.length * 100, 0)} das entregas)` : ''}${topR ? ` — entregador com mais reentregas: <b>${esc(topR[0])}</b> (${topR[1]})` : ''}. Causas na sub-aba Reentregas.`);
+    }
+    if (semEnt > 0) fr.push(`❓ ${semEnt} entrega(s) delivery sem entregador registrado no pedido — não aparecem na comissão de ninguém; vale corrigir.`);
+    if (totEntregasPic > 0 && totEntregasDel > 0) fr.push(`🏪 ${totEntregasPic} pedido(s) saíram por retirada/balcão (${_gPct(totEntregasPic / (totEntregasPic + totEntregasDel) * 100, 0)} do total entregue), sem uso de entregador.`);
+    return _leituraCard('💡 Leitura das entregas', fr, `Período: ${esc(labelPeriodoLocal)} · entrega conta pela data em que foi entregue.`);
+  })();
+
+   if (subEntreg === 'reentregas') return `${_leituraEnt}<div class="tabs" style="margin-bottom:14px;gap:5px;">${subBtn('delivery', '🚚 Delivery (com entregador)', totEntregasDel)}${subBtn('pickup', '🏪 Retirada e Balcão (sem entregador)', totEntregasPic)}${subBtn('rotas', '🗺️ Rotas', totEntregasDel)}${subBtn('reentregas', '🔄 Reentregas', '↺')}</div>`;
   return `
 <!-- Filtro EXCLUSIVO da aba Entregadores -->
 <div class="card" style="margin-bottom:12px;padding:10px 12px;background:linear-gradient(135deg,#EFF6FF,#fff);border:1px solid #BFDBFE;">
@@ -2475,6 +2603,8 @@ ${tab==='entregadores'?(()=>{
     </div>
   </div>
 </div>
+
+${_leituraEnt}
 
 <!-- Sub-abas Delivery / Retirada-Balcao / Rotas -->
 <div class="tabs" style="margin-bottom:14px;gap:5px;">
@@ -2844,7 +2974,77 @@ ${tab==='produtos'?(()=>{
   // Categorias pro dropdown
   const cats = [...new Set((S.products||[]).flatMap(p => Array.isArray(p.categories)?p.categories:[p.category||p.categoria]).filter(Boolean))].sort((a,b)=>String(a).localeCompare(String(b),'pt-BR'));
   const optSort = (v,l)=>`<option value="${v}" ${sortMode===v?'selected':''}>${l}</option>`;
+
+  // ── 💡 Leitura dos produtos (Marcia 02/dez) — período todo, sem os filtros da tabela ──
+  const _leituraProd = (() => {
+    if (_relLoading || !validos.length) return '';
+    const P = _leitPrev;
+    const agg = (arr) => {
+      const m = {}; let tot = 0;
+      arr.forEach(o => (Array.isArray(o.items) ? o.items : []).forEach(i => {
+        const nm = _gNome(i), v = _gLinha(i);
+        if (!m[nm]) m[nm] = { q: 0, v: 0 };
+        m[nm].q += _gQtd(i); m[nm].v += v; tot += v;
+      }));
+      return { m, tot };
+    };
+    const A = agg(validos);
+    const B = P && P.temPrev ? agg(P.prevValidos) : null;
+    const arr = Object.entries(A.m).map(([nome, x]) => ({ nome, ...x }));
+    if (!arr.length) return '';
+    const fr = [];
+    const topV = [...arr].sort((a, b) => b.v - a.v)[0];
+    const topQ = [...arr].sort((a, b) => b.q - a.q || b.v - a.v)[0];
+    if (A.tot > 0) fr.push(`🌹 Campeão em faturamento: <b>${esc(topV.nome)}</b> — ${$c(topV.v)} (${_gPct(topV.v / A.tot * 100, 0)} do valor em produtos, ${topV.q} un).`);
+    if (topQ.nome !== topV.nome || A.tot <= 0) fr.push(`📦 Campeão em quantidade: <b>${esc(topQ.nome)}</b> — ${topQ.q} un (${$c(topQ.v)}).`);
+    if (B && B.tot > 0 && A.tot > 0) {
+      const nomes = new Set([...Object.keys(A.m), ...Object.keys(B.m)]);
+      const lim = Math.max(A.tot, B.tot) * 0.02;
+      const ds = [...nomes].map(n => ({ n, a: A.m[n]?.v || 0, b: B.m[n]?.v || 0 }))
+        .filter(x => x.n !== '—' && Math.max(x.a, x.b) >= lim).map(x => ({ ...x, d: x.a - x.b }));
+      const sobe = ds.filter(x => x.d > 0).sort((a, b) => b.d - a.d)[0];
+      const desce = ds.filter(x => x.d < 0).sort((a, b) => a.d - b.d)[0];
+      if (sobe) fr.push(`🚀 Mais cresceu: <b>${esc(sobe.n)}</b> — ${$c(sobe.a)} contra ${$c(sobe.b)} em ${esc(P.prevTxt)} (+${$c(sobe.d)}).`);
+      if (desce) fr.push(`📉 Mais caiu: <b>${esc(desce.n)}</b> — ${$c(desce.a)} contra ${$c(desce.b)} em ${esc(P.prevTxt)} (−${$c(-desce.d)}).`);
+    }
+    // Adicionais (categoria "Adicionais" do catálogo — mesma detecção das comissões)
+    if ((S.products || []).length && A.tot > 0) {
+      const isAd = makeIsAdicional(S.products);
+      const adic = (lista) => {
+        let v = 0, ped = 0, comAd = 0;
+        lista.forEach(o => {
+          const its = Array.isArray(o.items) ? o.items : [];
+          if (!its.length) return;
+          ped++; let tem = false;
+          its.forEach(i => { if (isAd(i)) { v += _gLinha(i); tem = true; } });
+          if (tem) comAd++;
+        });
+        return { v, pctPed: ped ? comAd / ped * 100 : 0, ped };
+      };
+      const ad = adic(validos);
+      if (ad.v > 0) {
+        const adB = P && P.temPrev ? adic(P.prevValidos) : null;
+        fr.push(`🍫 Adicionais somaram <b>${$c(ad.v)}</b> (${_gPct(ad.v / A.tot * 100, 0)} do valor em produtos) e apareceram em ${_gPct(ad.pctPed, 0)} dos pedidos${adB && adB.ped ? ` (antes ${_gPct(adB.pctPed, 0)})` : ''}.`);
+      }
+    }
+    // Produtos ativos sem nenhuma venda (activeOnSite = site · ativo = PDV)
+    if (!['hoje', 'ontem'].includes(period) && (S.products || []).length) {
+      const vendidos = new Set(arr.map(x => x.nome.toLowerCase()));
+      const ativo = (p) => {
+        if (p.activeOnSite === true || p.ativo === true || p.active === true) return true;
+        return p.activeOnSite == null && p.ativo == null && p.active !== false;
+      };
+      const parados = (S.products || []).filter(p => {
+        const nm = String(p.name || p.nome || '').trim();
+        return nm && ativo(p) && !vendidos.has(nm.toLowerCase());
+      });
+      if (parados.length) fr.push(`💤 ${parados.length} produto(s) ativo(s) sem nenhuma venda em ${esc(periodLabel)} (ex.: ${parados.slice(0, 3).map(p => esc(String(p.name || p.nome).trim())).join(', ')}) — vale revisar foto, preço ou se ainda devem ficar ativos. Marque “Incluir sem vendas” para ver a lista.`);
+    }
+    return _leituraCard('💡 Leitura dos produtos', fr, `Considera todas as vendas confirmadas do período (sem os filtros da tabela)${P && P.temPrev ? `; comparação com os mesmos dias de ${esc(P.prevTxt)}` : (P && P.prev && P.carregando ? ' (carregando o período anterior…)' : '')}.`);
+  })();
+
   return `
+${_leituraProd}
 <div class="card">
   <div class="card-title">🌹 Relatório de Produtos — ${periodLabel}</div>
   <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px;">
@@ -3071,7 +3271,62 @@ ${tab==='vendasUnidade'?(()=>{
 
   const allPagamentos = ['Pix','Cartão','Cartão Crédito','Cartão Débito','Dinheiro','Pagar na Entrega','Boleto'];
 
+  // ── 💡 Leitura por unidade (Marcia 02/dez) — respeita os filtros desta aba ──
+  const _leituraUni = (() => {
+    if (_relLoading || !linhas.length) return '';
+    const P = _leitPrev;
+    const fr = [];
+    const nomeU = (u) => esc(String(u));
+    const [u0, d0] = linhas[0];
+    fr.push(`🏪 <b>${nomeU(u0)}</b> é a unidade que mais vende: ${$c(d0.total)} em ${d0.qty} pedido(s)${linhas.length >= 2 && totalGeral > 0 ? ` — ${_gPct(d0.total / totalGeral * 100, 0)} do total` : ''}.`);
+    if (P && P.temPrev) {
+      const ant = {}; let totAnt = 0;
+      P.prevValidos.filter(o => matchesProd(o) && matchesValor(o) && matchesPag(o)).forEach(o => {
+        const u = unidadeDeVenda(o), v = Number(o.total) || 0;
+        ant[u] = (ant[u] || 0) + v; totAnt += v;
+      });
+      if (totAnt > 0) {
+        const d = (totalGeral - totAnt) / totAnt * 100;
+        fr.push(`${d >= 0 ? '📈' : '📉'} No total, ${$c(totalGeral)} contra ${$c(totAnt)} em ${esc(P.prevTxt)} (${d >= 0 ? '+' : '−'}${_gPct(Math.abs(d), 0)}).`);
+        const us = new Set([...Object.keys(porUnidade), ...Object.keys(ant)]);
+        const lim = Math.max(totalGeral, totAnt) * 0.03;
+        const ds = [...us].map(u => ({ u, a: porUnidade[u]?.total || 0, b: ant[u] || 0 }))
+          .filter(x => Math.max(x.a, x.b) >= lim)
+          .map(x => ({ ...x, d: x.a - x.b, p: x.b > 0 ? (x.a - x.b) / x.b * 100 : null }));
+        if (ds.length >= 2) {
+          const sobe = ds.filter(x => x.d > 0 && (x.p == null || x.p >= 5)).sort((a, b) => b.d - a.d)[0];
+          const desce = ds.filter(x => x.d < 0 && x.p != null && x.p <= -5).sort((a, b) => a.d - b.d)[0];
+          if (sobe) fr.push(`🚀 <b>${nomeU(sobe.u)}</b> foi a que mais cresceu: +${$c(sobe.d)}${sobe.p != null ? ` (+${_gPct(sobe.p, 0)})` : ''}.`);
+          if (desce) fr.push(`⚠️ <b>${nomeU(desce.u)}</b> foi a que mais caiu: −${$c(-desce.d)} (−${_gPct(Math.abs(desce.p), 0)}).`);
+        }
+      }
+    }
+    const elig = linhas.filter(([, d]) => d.qty >= 5);
+    if (elig.length >= 2) {
+      const tkU = ([, d]) => d.total / d.qty;
+      const ordT = [...elig].sort((a, b) => tkU(b) - tkU(a));
+      const hi = ordT[0], lo = ordT[ordT.length - 1];
+      fr.push(`🧾 Ticket médio: maior em <b>${nomeU(hi[0])}</b> (${$c(tkU(hi))}) e menor em <b>${nomeU(lo[0])}</b> (${$c(tkU(lo))}).`);
+    }
+    const pags = linhas.slice(0, 3).map(([u]) => {
+      const formas = Object.entries(pagPorUnidade).map(([pg, m]) => ({ pg, v: m[u]?.total || 0 })).filter(x => x.v > 0);
+      const tot = formas.reduce((s, x) => s + x.v, 0);
+      const top = formas.sort((a, b) => b.v - a.v)[0];
+      return top && tot > 0 ? `${nomeU(u)} → <b>${esc(top.pg)}</b> (${_gPct(top.v / tot * 100, 0)})` : '';
+    }).filter(Boolean);
+    if (pags.length) fr.push(`💳 Pagamento predominante: ${pags.join(' · ')}.`);
+    if (aguardando.length) {
+      const vAg = aguardando.reduce((s, o) => s + (Number(o.total) || 0), 0);
+      fr.push(`⏳ ${aguardando.length} pedido(s) (${$c(vAg)}) ainda aguardando confirmação de pagamento — não entram nos totais até confirmar.`);
+    }
+    const nota = P && P.temPrev
+      ? `Comparação com os mesmos dias de ${esc(P.prevTxt)} (mesma regra da aba Geral)${period === 'mes' ? ' — o gráfico abaixo compara com o mês anterior inteiro' : ''}.`
+      : (P && P.prev && P.carregando ? 'Carregando o período anterior…' : '');
+    return _leituraCard('💡 Leitura por unidade', fr, nota);
+  })();
+
   return `
+${_leituraUni}
 ${unidadeCompareChartHtml}
 <div class="card" style="margin-bottom:14px;">
   <div class="card-title">🏪 Vendas por Unidade — ${periodLabel}
@@ -6511,6 +6766,18 @@ const _gLinha = (i) => {
 };
 const _gNome = (i) => String(i?.name || i?.nome || i?.productName || i?.produto || '—').trim() || '—';
 
+// Card "💡 Leitura" das abas (Usuários, Entregadores, Produtos, Unidades,
+// Operação) — frases automáticas, só o que os dados sustentam (Marcia 02/dez).
+function _leituraCard(titulo, frases, nota) {
+  const fs = (frases || []).filter(Boolean).slice(0, 6);
+  if (!fs.length) return '';
+  return `<div class="card" style="margin-bottom:14px;background:#F8FAFC;border:1.5px solid #CBD5E1;">
+    <div style="font-weight:900;font-size:15px;margin-bottom:6px;">${titulo}</div>
+    <div style="font-size:12.5px;line-height:1.7;">${fs.map(x => '<div style="margin-bottom:6px;">' + x + '</div>').join('')}</div>
+    ${nota ? `<div style="font-size:11px;color:var(--muted);margin-top:4px;">${nota}</div>` : ''}
+  </div>`;
+}
+
 function _gFaixasPeriodo(period, dt1Str, dt2Str, validos, dataVendaYmd) {
   const hoje = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Manaus' });
   if (period === 'todos') {
@@ -7097,7 +7364,32 @@ function renderTabOperacao(period, periodLabel){
   const selColabId = S._relOpColab || '';
   const selColab = ranking.find(u => u.userId === selColabId);
 
+  // ── 💡 Leitura da operação (Marcia 02/dez) — só dados de ponto ──
+  const _leituraOp = (() => {
+    if (!ranking.length) return '';
+    const fr = [];
+    if (totalDiasComp > 0) fr.push(`⏱️ A equipe registrou <b>${fmtHrs(totalMinGeral)}</b> em ${totalDiasComp} dia(s) completo(s) de ponto — média de <b>${fmtHrs(Math.round(totalMinGeral / totalDiasComp))}</b> por dia trabalhado.`);
+    const top = ranking[0];
+    if (top && top.totalMin > 0) fr.push(`🏆 Mais horas no período: <b>${esc(top.name)}</b> com ${fmtHrs(top.totalMin)} em ${top.diasCompletos} dia(s).`);
+    const comEscala = ranking.filter(u => u.sched?.entrada);
+    if (!comEscala.length) fr.push(`🕘 Ninguém tem horário de entrada cadastrado — por isso a pontualidade (atrasos) não é medida.`);
+    else if (totalAtrasos > 0) {
+      const at = [...comEscala].sort((a, b) => b.atrasos - a.atrasos || b.minAtrasoTotal - a.minAtrasoTotal)[0];
+      const diasEsc = comEscala.reduce((s, u) => s + u.dias, 0);
+      fr.push(`⏰ ${totalAtrasos} atraso(s) (mais de 5 min) em ${diasEsc} dia(s) com escala — pontualidade geral de ${_gPct(diasEsc ? (diasEsc - totalAtrasos) / diasEsc * 100 : 100, 0)}. Mais ocorrências: <b>${esc(at.name)}</b> (${at.atrasos}, somando ${fmtHrs(at.minAtrasoTotal)}).`);
+    } else fr.push(`✅ Nenhum atraso de mais de 5 min entre quem tem horário de entrada cadastrado (${comEscala.length} pessoa(s)).`);
+    const ext = [...ranking].sort((a, b) => b.horasExtras - a.horasExtras)[0];
+    if (ext && ext.horasExtras >= 60) fr.push(`⚡ ${fmtHrs(totalExtras)} acima de 8h/dia no período; quem mais fez: <b>${esc(ext.name)}</b> (${fmtHrs(ext.horasExtras)}).`);
+    const totInc = ranking.reduce((s, u) => s + u.diasIncompletos, 0);
+    if (totInc > 0) {
+      const inc = [...ranking].sort((a, b) => b.diasIncompletos - a.diasIncompletos)[0];
+      fr.push(`⚠️ ${totInc} dia(s) com entrada mas sem horas fechadas (ponto incompleto) — esses dias não somam horas. Mais casos: <b>${esc(inc.name)}</b> (${inc.diasIncompletos}).`);
+    }
+    return _leituraCard('💡 Leitura da operação', fr, 'Baseado nos registros de ponto do período; horas extras = o que passou de 8h no dia.');
+  })();
+
   return `
+${_leituraOp}
 <div class="g2" style="margin-bottom:14px;">
   <div class="mc rose"><div class="mc-label">Colaboradores</div><div class="mc-val">${totalColabs}</div></div>
   <div class="mc leaf"><div class="mc-label">Horas Totais</div><div class="mc-val">${fmtHrs(totalMinGeral)}</div></div>
