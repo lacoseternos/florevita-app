@@ -9,15 +9,24 @@
 import { S } from '../state.js';
 import { toast } from '../utils/helpers.js';
 
-// IDs ja vistos (persistido em localStorage)
-const SEEN_KEY = 'fv_ecomm_alerted_ids';
+// Pedidos já avisados (Marcia 02/dez — o MESMO pedido tocava várias vezes).
+// Antes: lista limitada a 500 ids — os pedidos antigos eram re-adicionados a
+// cada atualização e empurravam os recentes pra fora, que tocavam de novo.
+// Agora: id → quando foi visto; guarda 3 dias (pedido só alerta até 30 min de
+// criado, então 3 dias sobra) + memória da sessão. Chave = número do pedido
+// também, pra não repetir se o mesmo pedido vier com _id/id diferente.
+const SEEN_KEY = 'fv_ecomm_alerted_v2';
+const _sessao = new Set();
+const _chaves = (o) => [o?._id, o?.id, o?.orderNumber, o?.numero].filter(Boolean).map(String);
 function getSeen() {
-  try { return new Set(JSON.parse(localStorage.getItem(SEEN_KEY) || '[]')); }
-  catch (_) { return new Set(); }
+  let m = {};
+  try { m = JSON.parse(localStorage.getItem(SEEN_KEY) || '{}') || {}; } catch (_) {}
+  const lim = Date.now() - 3 * 864e5;
+  for (const k of Object.keys(m)) if (!(m[k] > lim)) delete m[k];
+  return { has: (o) => _chaves(o).some(k => m[k] || _sessao.has(k)), add: (o) => { for (const k of _chaves(o)) { m[k] = Date.now(); _sessao.add(k); } }, _m: m };
 }
-function saveSeen(set) {
-  try { localStorage.setItem(SEEN_KEY, JSON.stringify([...set].slice(-500))); }
-  catch (_) { /* quota cheia, ignora */ }
+function saveSeen(seen) {
+  try { localStorage.setItem(SEEN_KEY, JSON.stringify(seen._m)); } catch (_) { /* quota cheia: fica a memória da sessão */ }
 }
 
 // Detecta E-commerce (source='E-commerce' ou contains 'ecomm'/'site')
@@ -144,16 +153,12 @@ export function checkAndAlertEcommerce(orders) {
   const novos = [];
   for (const o of orders) {
     if (!isFromEcommerce(o)) continue;
-    const id = o._id || o.id || o.orderNumber;
-    if (!id || seen.has(id)) continue;
-    // Pedidos com mais de 30 min de criados NAO disparam alerta
+    if (!_chaves(o).length || seen.has(o)) continue;
+    // Pedidos com mais de 30 min (ou sem data) NAO disparam alerta
     // (evita alerta em massa quando usuario carrega pedidos antigos)
     const createdAt = new Date(o.createdAt || 0).getTime();
-    if (createdAt && (now - createdAt) > 30 * 60 * 1000) {
-      seen.add(id); // marca como visto sem alertar
-      continue;
-    }
-    seen.add(id);
+    if (!createdAt || (now - createdAt) > 30 * 60 * 1000) continue;
+    seen.add(o);
     novos.push(o);
   }
   saveSeen(seen);
@@ -174,8 +179,9 @@ export function primeEcommerceSeen(orders) {
   const seen = getSeen();
   for (const o of orders) {
     if (!isFromEcommerce(o)) continue;
-    const id = o._id || o.id || o.orderNumber;
-    if (id) seen.add(id);
+    // Só os recentes precisam ser marcados (os antigos já não alertam).
+    const t = new Date(o.createdAt || 0).getTime();
+    if (t && Date.now() - t <= 60 * 60 * 1000) seen.add(o);
   }
   saveSeen(seen);
 }
