@@ -31,6 +31,39 @@ function _elegivel(o) {
 }
 
 // Mensagem /sistema — confirmação com o resumo do pedido.
+const ehSite = (o) => /e-?commerce|site/i.test(String(o?.source || ''));
+// Partes comuns: horário com intervalo, endereço etc.
+function _dadosEntrega(o) {
+  const data = o.scheduledDate ? String(o.scheduledDate).slice(0, 10).split('-').reverse().join('/') : '';
+  const per = String(o.scheduledPeriod || '');
+  const FAIXA = { 'manhã': 'das 08h às 12h', 'manha': 'das 08h às 12h', 'tarde': 'das 12h30 às 18h', 'noite': 'das 18h às 20h', 'comercial': 'das 08h às 17h' };
+  const horario = /espec/i.test(per) && o.scheduledTime ? `entre ${o.scheduledTime}${o.scheduledTimeEnd ? ' e ' + o.scheduledTimeEnd : ''}`
+    : /express/i.test(per) ? 'Express (até 2h após o pagamento)'
+    : (per ? `turno da ${per.toLowerCase()}${FAIXA[per.toLowerCase()] ? ' (' + FAIXA[per.toLowerCase()] + ')' : ''}` : '');
+  const ehEntrega = !/retir/i.test(String(o.type || o.tipo || ''));
+  const end = [o.deliveryStreet, o.deliveryNumber, o.deliveryComplement, o.deliveryNeighborhood].filter(Boolean).join(', ');
+  return { data, horario, ehEntrega, end };
+}
+// Pedido do SITE (Marcia 03/dez): mensagem de boas-vindas — o cliente ainda não falou com a gente.
+export function mensagemSite(o, atendente = '') {
+  const nome = String(o.clientName || o.client?.nome || '').trim().split(/\s+/)[0];
+  const { data, horario, ehEntrega, end } = _dadosEntrega(o);
+  const itens = (o.items || []).map(i => `${Number(i.qty) || 1}x ${i.name || ''}`);
+  const fee = Number(o.deliveryFee) || 0;
+  return [
+    `Olá${nome ? ', ' + nome : ''}! 🌹 Aqui é da *Floricultura Laços Eternos*.`, '',
+    `Já recebemos o seu pedido pelo site e o pagamento está *confirmado* ✅`, '',
+    `📝 Pedido *#${num(o)}*`,
+    ...(itens.length ? itens : []), '',
+    o.recipient ? `💐 Para: ${o.recipient}` : '',
+    data ? `📅 ${ehEntrega ? 'Entrega' : 'Retirada'}: ${data}${horario ? ' · ' + horario : ''}` : '',
+    ehEntrega && end ? `📍 ${end}` : '',
+    ehEntrega ? (fee > 0 ? `🚚 Taxa de entrega: ${brl(fee)}` : '🚚 Entrega grátis') : '',
+    `💎 Total pago: ${brl(o.total)}`, '',
+    'Assim que estiver pronto, enviaremos uma foto para você ver como ficou antes de seguir para a entrega 📸', '',
+    `Qualquer dúvida, é só responder por aqui${atendente ? ' — me chamo ' + atendente : ''} ☺️🌹`,
+  ].filter((l, i, a) => !(l === '' && (i === 0 || a[i - 1] === ''))).join('\n').trim();
+}
 export function mensagemSistema(o) {
   const nome = String(o.clientName || o.client?.nome || '').trim().split(/\s+/)[0];
   const data = o.scheduledDate ? String(o.scheduledDate).slice(0, 10).split('-').reverse().join('/') : '';
@@ -74,22 +107,29 @@ function _card(o) {
   const id = String(o._id);
   const el = document.createElement('div');
   el.dataset.pagAprov = id;
-  el.setAttribute('style', 'pointer-events:auto;width:100%;background:#fff;border:2px solid #16A34A;border-radius:14px;box-shadow:0 12px 30px rgba(0,0,0,.18);overflow:hidden;');
+  // Cor e ícone do canal (Marcia 03/dez): WhatsApp verde, site roxo. Visual
+  // claro com faixa lateral — diferente do card cheio de "Novo pedido no site".
+  const site = ehSite(o);
+  const cor = site ? '#7C3AED' : '#16A34A', claro = site ? '#F5F3FF' : '#F0FDF4';
+  const ico = site ? '/icones/ecommerce.png' : '/icones/whatsapp.png';
+  el.setAttribute('style', `pointer-events:auto;width:100%;background:#fff;border:1.5px solid ${cor};border-left:6px solid ${cor};border-radius:12px;box-shadow:0 10px 26px rgba(0,0,0,.16);overflow:hidden;`);
   const tel = fone(o);
-  el.innerHTML = `<div style="background:#16A34A;color:#fff;padding:8px 12px;display:flex;justify-content:space-between;align-items:center;gap:8px;">
-      <b style="font-size:13px;">✅ Pagamento aprovado · #${esc(num(o))}</b>
-      <button type="button" data-x title="Fechar só pra mim" style="background:rgba(255,255,255,.25);border:none;color:#fff;border-radius:6px;width:24px;height:24px;cursor:pointer;">×</button></div>
+  el.innerHTML = `<div style="background:${claro};color:${cor};padding:7px 10px;display:flex;justify-content:space-between;align-items:center;gap:8px;">
+      <span style="display:flex;align-items:center;gap:7px;"><img src="${ico}" alt="" style="width:22px;height:22px;object-fit:contain;" onerror="this.style.display='none'"/>
+        <b style="font-size:12.5px;">💳 Pagamento aprovado · ${site ? 'Site' : 'WhatsApp'} · #${esc(num(o))}</b></span>
+      <button type="button" data-x title="Fechar só pra mim" style="background:#fff;border:1px solid ${cor};color:${cor};border-radius:6px;width:22px;height:22px;cursor:pointer;line-height:1;">×</button></div>
     <div data-corpo style="padding:10px 12px;font-size:12.5px;color:#1F2937;">
       <div style="font-weight:700;">${esc(o.clientName || '')} · ${brl(o.total)}</div>
       <div style="display:flex;align-items:center;gap:6px;margin-top:6px;"><span style="font-family:monospace;font-size:13px;font-weight:800;">${esc(tel)}</span>
         <button type="button" data-tel style="border:1px solid #CBD5E1;background:#fff;border-radius:7px;padding:3px 8px;font-size:11px;font-weight:700;cursor:pointer;">📋 copiar número</button></div>
-      <button type="button" data-msg style="margin-top:8px;width:100%;background:#16A34A;color:#fff;border:none;border-radius:9px;padding:9px;font-size:12.5px;font-weight:800;cursor:pointer;">📋 Copiar /sistema (confirmação do pedido)</button>
+      <button type="button" data-msg style="margin-top:8px;width:100%;background:${cor};color:#fff;border:none;border-radius:9px;padding:9px;font-size:12.5px;font-weight:800;cursor:pointer;">${site ? '📋 Copiar mensagem de boas-vindas (site)' : '📋 Copiar /sistema (confirmação do pedido)'}</button>
     </div>`;
   el.querySelector('[data-x]').onclick = () => { _fechar(id); el.remove(); };
   el.querySelector('[data-tel]').onclick = async () => { if (await _copiar(tel)) toast('📋 Número copiado'); };
   el.querySelector('[data-msg]').onclick = async () => {
     let full = o; try { const r = await GET('/orders/' + id); if (r && r._id) full = { ...o, ...r }; } catch (_) {}
-    if (!(await _copiar(mensagemSistema(full)))) return toast('Não consegui copiar', true);
+    const atendente = String(S.user?.name || S.user?.nome || '').trim().split(/\s+/)[0];
+    if (!(await _copiar(ehSite(full) ? mensagemSite(full, atendente) : mensagemSistema(full)))) return toast('Não consegui copiar', true);
     toast('✅ Mensagem copiada — cole na conversa do cliente.');
     el.remove(); _fechar(id);
     try {
