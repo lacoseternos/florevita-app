@@ -5,7 +5,7 @@
 import { S } from '../state.js';
 import { GET } from './api.js';
 
-const INTERVALO = 20 * 60 * 1000;
+const INTERVALO = 10 * 60 * 1000; // a cada 10 min (Marcia 02/dez)
 const PRIMEIRA = 2 * 60 * 1000;
 const REPETIR_MS = 60 * 60 * 1000;
 const KEY = 'fv_nudge_vistos';

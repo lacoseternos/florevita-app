@@ -1943,333 +1943,7 @@ export function renderRelatorios(){
         const d = new Date(o.createdAt);
         return !isNaN(d.getTime()) && d >= prevRange.ini && d <= prevRange.fim && _ehVendaValida(o);
       })
-    : [];
-  const totalAtual    = validos.reduce((s,o) => s + (o.total||0), 0);
-  const totalAnterior = prevValidos.reduce((s,o) => s + (o.total||0), 0);
-  const variacao = totalAnterior > 0 ? ((totalAtual - totalAnterior) / totalAnterior) * 100 : (totalAtual > 0 ? 100 : 0);
-
-  // Agrupa por dia (YYYY-MM-DD) pro grafico
-  const _byDay = (orders) => {
-    const map = {};
-    orders.forEach(o => {
-      const d = _dManaus(o.createdAt);
-      if (!d) return;
-      map[d] = (map[d] || 0) + (o.total||0);
-    });
-    return map;
-  };
-  const atualByDay = _byDay(validos);
-  const anteriorByDay = _byDay(prevValidos);
-
-  // Helpers comuns para os gráficos comparativos
-  const fmtBrl = (v) => v >= 1000 ? `R$${(v/1000).toFixed(1)}k` : `R$${Math.round(v)}`;
-  const fmtPct = (n) => `${n >= 0 ? '▲' : '▼'} ${Math.abs(n).toFixed(1)}%`;
-  const corPct = (n) => n >= 0 ? '#166534' : '#991B1B';
-  const corBgPct = (n) => n >= 0 ? '#DCFCE7' : '#FEE2E2';
-  const corBorderPct = (n) => n >= 0 ? '#86EFAC' : '#FCA5A5';
-  const DIAS_SEMANA = ['Dom','Seg','Ter','Qua','Qui','Sex','Sáb'];
-  const calcVar = (a, b) => b > 0 ? ((a - b) / b) * 100 : (a > 0 ? 100 : 0);
-
-  // Detecta se o periodo eh "semana" — mostra dia da semana no eixo X
-  const ehPeriodoComDiasSemana = () => {
-    if (period === 'semana') return true;
-    if (period === 'custom' && dt1Str && dt2Str) {
-      const dias = Math.round((new Date(dt2Str)-new Date(dt1Str))/86400000) + 1;
-      return dias >= 5 && dias <= 14;
-    }
-    return false;
-  };
-
-  // ── KPIs adicionais pro comparativo ────────────────────────
-  const ticketAtual = validos.length > 0 ? totalAtual / validos.length : 0;
-  const ticketAnterior = prevValidos.length > 0 ? totalAnterior / prevValidos.length : 0;
-  const variaPedidos = calcVar(validos.length, prevValidos.length);
-  const variaTicket  = calcVar(ticketAtual, ticketAnterior);
-  const itensAtual    = validos.reduce((s,o) => s + (o.items||[]).reduce((x,i)=>x+(i.qty||1),0), 0);
-  const itensAnterior = prevValidos.reduce((s,o) => s + (o.items||[]).reduce((x,i)=>x+(i.qty||1),0), 0);
-  const variaItens   = calcVar(itensAtual, itensAnterior);
-
-  // ── Render do bloco de KPIs (6 cards) ──────────────────────
-  const _renderKpis = () => {
-    const kpis = [
-      { label: 'Receita',       atual: $c(totalAtual),    anterior: $c(totalAnterior),    delta: variacao },
-      { label: 'Nº de Pedidos', atual: validos.length,    anterior: prevValidos.length,    delta: variaPedidos },
-      { label: 'Ticket Médio',  atual: $c(ticketAtual),   anterior: $c(ticketAnterior),    delta: variaTicket },
-      { label: 'Itens Vendidos',atual: itensAtual,        anterior: itensAnterior,         delta: variaItens },
-    ];
-    return `<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;margin-bottom:12px;">
-      ${kpis.map(k => `
-      <div style="background:linear-gradient(135deg,${corBgPct(k.delta)},#fff);border:1px solid ${corBorderPct(k.delta)};border-radius:10px;padding:12px;">
-        <div style="font-size:10px;color:#475569;text-transform:uppercase;letter-spacing:.5px;font-weight:700;">${k.label}</div>
-        <div style="font-size:18px;font-weight:800;color:#1E293B;margin-top:3px;">${k.atual}</div>
-        <div style="font-size:10px;color:var(--muted);margin-top:1px;">Antes: <strong>${k.anterior}</strong></div>
-        <div style="font-size:11px;font-weight:700;color:${corPct(k.delta)};margin-top:4px;">${fmtPct(k.delta)}</div>
-      </div>`).join('')}
-    </div>`;
-  };
-
-  // ── Gráfico SVG base (receita por dia) ─────────────────────
-  const _renderCompareChart = () => {
-    if (!prevRange || (validos.length === 0 && prevValidos.length === 0)) return '';
-    const diasAtual = Object.keys(atualByDay).sort();
-    const diasAnterior = Object.keys(anteriorByDay).sort();
-    const N = Math.max(diasAtual.length, diasAnterior.length, 1);
-    if (N > 31) return '';
-    const useDow = ehPeriodoComDiasSemana();
-    const len = Math.max(diasAtual.length, diasAnterior.length, useDow ? 7 : 1);
-    const dataPoints = [];
-    for (let i = 0; i < len; i++) {
-      const dA = diasAtual[i];
-      const dB = diasAnterior[i];
-      const dowA = dA ? new Date(dA + 'T12:00:00').getDay() : null;
-      dataPoints.push({
-        labelDateA: dA ? dA.split('-').reverse().slice(0,2).join('/') : '',
-        labelDowA: dowA != null ? DIAS_SEMANA[dowA] : '',
-        valA: dA ? atualByDay[dA] : 0,
-        labelDateB: dB ? dB.split('-').reverse().slice(0,2).join('/') : '',
-        valB: dB ? anteriorByDay[dB] : 0,
-      });
-    }
-    const maxVal = Math.max(...dataPoints.map(p => Math.max(p.valA, p.valB)), 1);
-    const w = 740, h = 240, padL = 50, padR = 20, padT = 20, padB = useDow ? 56 : 40;
-    const innerW = w - padL - padR;
-    const innerH = h - padT - padB;
-    const groupW = innerW / dataPoints.length;
-    const barW = Math.min(groupW * 0.35, 22);
-
-    const bars = dataPoints.map((p, i) => {
-      const cx = padL + i * groupW + groupW/2;
-      const hA = (p.valA / maxVal) * innerH;
-      const hB = (p.valB / maxVal) * innerH;
-      const yA = padT + innerH - hA;
-      const yB = padT + innerH - hB;
-      const xB = cx - barW - 1;
-      const xA = cx + 1;
-      return `
-        <rect x="${xB}" y="${yB}" width="${barW}" height="${hB}" fill="#CBD5E1" rx="2">
-          <title>${p.labelDateB || '—'}: ${fmtBrl(p.valB)} (anterior)</title>
-        </rect>
-        <rect x="${xA}" y="${yA}" width="${barW}" height="${hA}" fill="#C8736A" rx="2">
-          <title>${p.labelDateA || '—'}${p.labelDowA?' ('+p.labelDowA+')':''}: ${fmtBrl(p.valA)} (atual)</title>
-        </rect>
-        ${useDow && p.labelDowA ? `<text x="${cx}" y="${h-padB+14}" text-anchor="middle" font-size="10" fill="#1E293B" font-weight="700">${p.labelDowA}</text>` : ''}
-        ${p.labelDateA ? `<text x="${cx}" y="${h-padB+(useDow?28:14)}" text-anchor="middle" font-size="9" fill="#64748B">${p.labelDateA}</text>` : ''}
-      `;
-    }).join('');
-
-    const grid = [0, 0.25, 0.5, 0.75, 1].map(f => {
-      const y = padT + innerH - innerH * f;
-      const v = maxVal * f;
-      return `
-        <line x1="${padL}" y1="${y}" x2="${w-padR}" y2="${y}" stroke="#E2E8F0" stroke-dasharray="2 3"/>
-        <text x="${padL-5}" y="${y+3}" text-anchor="end" font-size="9" fill="#94A3B8">${fmtBrl(v)}</text>
-      `;
-    }).join('');
-
-    return `
-      <div class="card" style="margin-bottom:14px;">
-        <div class="card-title" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
-          <span>📊 Comparativo: ${periodLabel} vs ${prevRange.label}</span>
-          <span style="display:flex;gap:14px;font-size:11px;font-weight:500;">
-            <span style="display:flex;align-items:center;gap:5px;"><span style="width:12px;height:12px;background:#C8736A;border-radius:2px;display:inline-block;"></span>Atual</span>
-            <span style="display:flex;align-items:center;gap:5px;"><span style="width:12px;height:12px;background:#CBD5E1;border-radius:2px;display:inline-block;"></span>Anterior</span>
-          </span>
-        </div>
-        ${_renderKpis()}
-        <svg viewBox="0 0 ${w} ${h}" width="100%" preserveAspectRatio="xMidYMid meet" style="display:block;">
-          ${grid}
-          ${bars}
-        </svg>
-        <div style="text-align:center;font-size:10px;color:var(--muted);margin-top:6px;">Receita por dia${useDow?' · dias da semana indicados':''}</div>
-      </div>
-    `;
-  };
-  const compareChartHtml = _renderCompareChart();
-
-  // ── Análise por DIA DA SEMANA (agrega cumulativo, ideal pra ranges longos) ──
-  // Mostra qual dia da semana vende mais em media, comparando atual vs anterior.
-  const _renderDowAnalysis = () => {
-    if (!prevRange) return '';
-    const ehSemana = period === 'semana' || (period === 'custom' && dt1Str && dt2Str);
-    const diasInterval = period === 'custom' && dt1Str && dt2Str
-      ? Math.round((new Date(dt2Str)-new Date(dt1Str))/86400000) + 1
-      : (period === 'semana' ? 7 : 0);
-    if (!ehSemana && period !== 'mes' && period !== 'mes_ant') return '';
-    if (period === 'custom' && diasInterval < 7) return '';
-
-    const agregaDow = (orders) => {
-      const arr = [0,0,0,0,0,0,0];
-      const counts = [0,0,0,0,0,0,0];
-      orders.forEach(o => {
-        const d = new Date(o.createdAt);
-        if (isNaN(d.getTime())) return;
-        const dow = d.getDay();
-        arr[dow] += (o.total||0);
-        counts[dow]++;
-      });
-      return { totais: arr, contagens: counts };
-    };
-    const dowAtual = agregaDow(validos);
-    const dowAnt   = agregaDow(prevValidos);
-    const maxV = Math.max(...dowAtual.totais, ...dowAnt.totais, 1);
-    if (maxV <= 0) return '';
-
-    const dadosDow = DIAS_SEMANA.map((nome, i) => ({
-      nome,
-      atual: dowAtual.totais[i],
-      anterior: dowAnt.totais[i],
-      qtyAtual: dowAtual.contagens[i],
-      qtyAnt: dowAnt.contagens[i],
-    }));
-    // Melhor dia da semana (atual)
-    const melhorAtual = [...dadosDow].sort((a,b)=>b.atual-a.atual)[0];
-    const piorAtual = [...dadosDow].filter(d=>d.atual>0).sort((a,b)=>a.atual-b.atual)[0];
-
-    const w = 740, h = 220, padL = 50, padR = 20, padT = 20, padB = 56;
-    const innerW = w - padL - padR;
-    const innerH = h - padT - padB;
-    const groupW = innerW / 7;
-    const barW = Math.min(groupW * 0.32, 28);
-
-    const bars = dadosDow.map((d, i) => {
-      const cx = padL + i * groupW + groupW/2;
-      const hA = (d.atual / maxV) * innerH;
-      const hB = (d.anterior / maxV) * innerH;
-      const yA = padT + innerH - hA;
-      const yB = padT + innerH - hB;
-      const xB = cx - barW - 2;
-      const xA = cx + 2;
-      const isMelhor = d.nome === melhorAtual?.nome && d.atual > 0;
-      return `
-        <rect x="${xB}" y="${yB}" width="${barW}" height="${hB}" fill="#CBD5E1" rx="2"><title>${d.nome}: ${fmtBrl(d.anterior)} · ${d.qtyAnt} pedidos (anterior)</title></rect>
-        <rect x="${xA}" y="${yA}" width="${barW}" height="${hA}" fill="${isMelhor?'#15803D':'#C8736A'}" rx="2"><title>${d.nome}: ${fmtBrl(d.atual)} · ${d.qtyAtual} pedidos (atual)</title></rect>
-        ${isMelhor && d.atual > 0 ? `<text x="${cx}" y="${yA-4}" text-anchor="middle" font-size="9" fill="#15803D" font-weight="700">🏆</text>` : ''}
-        <text x="${cx}" y="${h-padB+14}" text-anchor="middle" font-size="12" fill="#1E293B" font-weight="700">${d.nome}</text>
-        <text x="${cx}" y="${h-padB+28}" text-anchor="middle" font-size="9" fill="#64748B">${d.qtyAtual} ped.</text>
-      `;
-    }).join('');
-
-    const grid = [0, 0.25, 0.5, 0.75, 1].map(f => {
-      const y = padT + innerH - innerH * f;
-      const v = maxV * f;
-      return `<line x1="${padL}" y1="${y}" x2="${w-padR}" y2="${y}" stroke="#E2E8F0" stroke-dasharray="2 3"/><text x="${padL-5}" y="${y+3}" text-anchor="end" font-size="9" fill="#94A3B8">${fmtBrl(v)}</text>`;
-    }).join('');
-
-    return `
-      <div class="card" style="margin-bottom:14px;">
-        <div class="card-title">📅 Análise por dia da semana — ${periodLabel}</div>
-        ${melhorAtual && melhorAtual.atual > 0 ? `
-        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;margin-bottom:12px;">
-          <div style="background:linear-gradient(135deg,#DCFCE7,#fff);border:1px solid #86EFAC;border-radius:10px;padding:10px 12px;">
-            <div style="font-size:10px;color:#166534;font-weight:700;text-transform:uppercase;letter-spacing:.5px;">🏆 Melhor dia (atual)</div>
-            <div style="font-size:15px;font-weight:800;color:#14532D;margin-top:3px;">${melhorAtual.nome}-feira · ${fmtBrl(melhorAtual.atual)}</div>
-            <div style="font-size:10px;color:#166534;">${melhorAtual.qtyAtual} pedidos</div>
-          </div>
-          ${piorAtual && piorAtual.nome !== melhorAtual.nome ? `
-          <div style="background:linear-gradient(135deg,#FEE2E2,#fff);border:1px solid #FCA5A5;border-radius:10px;padding:10px 12px;">
-            <div style="font-size:10px;color:#991B1B;font-weight:700;text-transform:uppercase;letter-spacing:.5px;">📉 Dia mais fraco</div>
-            <div style="font-size:15px;font-weight:800;color:#7F1D1D;margin-top:3px;">${piorAtual.nome}-feira · ${fmtBrl(piorAtual.atual)}</div>
-            <div style="font-size:10px;color:#991B1B;">${piorAtual.qtyAtual} pedidos</div>
-          </div>` : ''}
-        </div>` : ''}
-        <svg viewBox="0 0 ${w} ${h}" width="100%" preserveAspectRatio="xMidYMid meet" style="display:block;">${grid}${bars}</svg>
-        <div style="text-align:center;font-size:10px;color:var(--muted);margin-top:6px;">Receita acumulada por dia da semana · 🏆 destaca o melhor</div>
-      </div>
-    `;
-  };
-  const dowChartHtml = _renderDowAnalysis();
-
-  // ── Comparativo por FORMA DE PAGAMENTO (atual vs anterior) ──
-  const _renderPagamentoCompare = () => {
-    if (!prevRange) return '';
-    const agrega = (orders) => {
-      const m = {};
-      orders.forEach(o => {
-        for (const { forma, valor } of formasDoPedido(o)) m[forma] = (m[forma] || 0) + valor; // múltiplo dividido
-      });
-      return m;
-    };
-    const a = agrega(validos), b = agrega(prevValidos);
-    const formas = [...new Set([...Object.keys(a), ...Object.keys(b)])].sort();
-    if (formas.length === 0) return '';
-    return `
-      <div class="card" style="margin-bottom:14px;">
-        <div class="card-title">💳 Comparativo por forma de pagamento</div>
-        <div class="tw"><table>
-          <thead><tr><th style="text-align:left;">Forma</th><th style="text-align:right;">Atual</th><th style="text-align:right;">Anterior</th><th style="text-align:right;">Variação</th></tr></thead>
-          <tbody>
-          ${formas.map(f => {
-            const v = calcVar(a[f]||0, b[f]||0);
-            return `<tr>
-              <td style="font-weight:600;">${f}</td>
-              <td style="text-align:right;font-weight:700;color:#9F1239;">${$c(a[f]||0)}</td>
-              <td style="text-align:right;color:#64748B;">${$c(b[f]||0)}</td>
-              <td style="text-align:right;font-weight:700;color:${corPct(v)};">${fmtPct(v)}</td>
-            </tr>`;
-          }).join('')}
-          </tbody>
-        </table></div>
-      </div>
-    `;
-  };
-  const pagCompareHtml = _renderPagamentoCompare();
-
-  // ── Comparativo de horários de pico ────────────────────────
-  const _renderHoraPicoCompare = () => {
-    if (!prevRange) return '';
-    const horaAtual = new Array(24).fill(0);
-    const horaAnt = new Array(24).fill(0);
-    validos.forEach(o => {
-      const d = new Date(o.createdAt);
-      if (!isNaN(d.getTime())) horaAtual[d.getHours()] += (o.total||0);
-    });
-    prevValidos.forEach(o => {
-      const d = new Date(o.createdAt);
-      if (!isNaN(d.getTime())) horaAnt[d.getHours()] += (o.total||0);
-    });
-    const max = Math.max(...horaAtual, ...horaAnt, 1);
-    if (max <= 0) return '';
-    const picoAtual = horaAtual.indexOf(Math.max(...horaAtual));
-    const picoAnt   = horaAnt.indexOf(Math.max(...horaAnt));
-    const w = 740, h = 180, padL = 50, padR = 20, padT = 16, padB = 32;
-    const innerW = w - padL - padR;
-    const innerH = h - padT - padB;
-    const stepX = innerW / 23;
-    // Polilinhas (line chart)
-    const polyA = horaAtual.map((v,i) => `${padL + i*stepX},${padT + innerH - (v/max)*innerH}`).join(' ');
-    const polyB = horaAnt.map((v,i) => `${padL + i*stepX},${padT + innerH - (v/max)*innerH}`).join(' ');
-    const ticks = [0,4,8,12,16,20,23].map(i => `<text x="${padL+i*stepX}" y="${h-padB+12}" text-anchor="middle" font-size="9" fill="#64748B">${String(i).padStart(2,'0')}h</text>`).join('');
-    const grid = [0, 0.5, 1].map(f => {
-      const y = padT + innerH - innerH * f;
-      const v = max * f;
-      return `<line x1="${padL}" y1="${y}" x2="${w-padR}" y2="${y}" stroke="#E2E8F0" stroke-dasharray="2 3"/><text x="${padL-5}" y="${y+3}" text-anchor="end" font-size="9" fill="#94A3B8">${fmtBrl(v)}</text>`;
-    }).join('');
-    return `
-      <div class="card" style="margin-bottom:14px;">
-        <div class="card-title" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
-          <span>⏰ Horários de pico (vendas por hora)</span>
-          <span style="display:flex;gap:14px;font-size:11px;font-weight:500;">
-            <span style="display:flex;align-items:center;gap:5px;"><span style="width:14px;height:3px;background:#C8736A;display:inline-block;"></span>Atual</span>
-            <span style="display:flex;align-items:center;gap:5px;"><span style="width:14px;height:3px;background:#CBD5E1;display:inline-block;"></span>Anterior</span>
-          </span>
-        </div>
-        <div style="display:flex;gap:10px;font-size:11px;margin-bottom:8px;flex-wrap:wrap;">
-          <span style="background:#FAE8E6;border:1px solid #FCD9D2;border-radius:8px;padding:6px 10px;"><strong style="color:#9F1239;">🔥 Pico atual:</strong> ${String(picoAtual).padStart(2,'0')}h</span>
-          <span style="background:#F1F5F9;border:1px solid #CBD5E1;border-radius:8px;padding:6px 10px;"><strong style="color:#475569;">Pico anterior:</strong> ${String(picoAnt).padStart(2,'0')}h</span>
-        </div>
-        <svg viewBox="0 0 ${w} ${h}" width="100%" preserveAspectRatio="xMidYMid meet" style="display:block;">
-          ${grid}
-          <polyline points="${polyB}" fill="none" stroke="#CBD5E1" stroke-width="2.5"/>
-          <polyline points="${polyA}" fill="none" stroke="#C8736A" stroke-width="3"/>
-          ${ticks}
-        </svg>
-      </div>
-    `;
-  };
-  const horaPicoHtml = _renderHoraPicoCompare();
-
-  // Junta tudo num bloco unico (so na aba Geral)
-  const compareBlockHtml = compareChartHtml + dowChartHtml + pagCompareHtml + horaPicoHtml;
+    : []; // usado na aba Vendas por Unidade (a aba Geral tem comparativo próprio)
 
   const tabBtn=(k,l)=>`<button class="tab ${tab===k?'active':''}" data-rel-tab="${k}">${l}</button>`;
 
@@ -2344,62 +2018,8 @@ ${_relLoading ? `
 </div>
 
 
-<!-- TAB: GERAL -->
-${tab==='geral'?`
-${compareBlockHtml}
-<div class="g2">
-  <div>
-    <div class="card" style="margin-bottom:14px;">
-      <div class="card-title">🏆 Mais Vendidos</div>
-      ${prodList.length===0?`<div class="empty"><p>Sem dados</p></div>`:
-      prodList.slice(0,10).map(([n,{qty,rev}],i)=>`
-      <div style="margin-bottom:8px;">
-        <div style="display:flex;justify-content:space-between;font-size:12px;margin-bottom:3px;">
-          <span><strong style="color:var(--rose)">#${i+1}</strong> ${n}</span>
-          <span style="color:var(--muted)">${qty}un · <strong>${$c(rev)}</strong></span>
-        </div>
-        <div class="pb"><div class="pf" style="width:${Math.round((rev/maxRev)*100)}%;background:${i<3?'var(--rose)':'var(--rose-l)'}"></div></div>
-      </div>`).join('')}
-    </div>
-    <div class="card">
-      <div class="card-title">📉 Menos Vendidos</div>
-      ${prodList.length===0?`<div class="empty"><p>Sem dados</p></div>`:
-      [...prodList].reverse().slice(0,5).map(([n,{qty,rev}])=>`
-      <div style="display:flex;justify-content:space-between;padding:7px 0;border-bottom:1px solid var(--border);font-size:12px;">
-        <span>${n}</span><span style="color:var(--muted)">${qty}un · ${$c(rev)}</span>
-      </div>`).join('')}
-    </div>
-  </div>
-  <div>
-    <div class="card" style="margin-bottom:14px;">
-      <div class="card-title">💳 Por Forma de Pagamento</div>
-      ${Object.entries(byPay).map(([p,{qty,total}])=>`
-      <div style="display:flex;justify-content:space-between;padding:7px 0;border-bottom:1px solid var(--border);font-size:12px;">
-        <span>${p} <span style="color:var(--muted)">(${qty})</span></span>
-        <span style="font-weight:600">${$c(total)}</span>
-      </div>`).join('')||`<div class="empty" style="padding:12px"><p>Sem dados</p></div>`}
-    </div>
-    <div class="card" style="margin-bottom:14px;">
-      <div class="card-title">📡 Por Canal de Venda</div>
-      ${CANAIS.map(k=>[CANAL_INFO[k].label, byCanalView[CANAL_INFO[k].label]||{qty:0,total:0}]).map(([k,{qty,total}])=>`
-      <div style="display:flex;justify-content:space-between;padding:7px 0;border-bottom:1px solid var(--border);font-size:12px;">
-        <span>${k} <span style="color:var(--muted)">(${qty})</span></span>
-        <span style="font-weight:600">${$c(total)}</span>
-      </div>`).join('')||`<div class="empty" style="padding:12px"><p>Sem dados</p></div>`}
-    </div>
-    ${(( S.user?.role==='Administrador'||S.user?.cargo==='admin')||S.user.role==='Gerente')?`
-    <div class="card">
-      <div class="card-title">🏪 Por Unidade</div>
-      ${Object.entries(byUnit).map(([u,{qty,total}])=>`
-      <div style="margin-bottom:8px;">
-        <div style="display:flex;justify-content:space-between;font-size:12px;margin-bottom:3px;">
-          <span style="font-weight:500">${u}</span><span>${qty} pedidos · ${$c(total)}</span>
-        </div>
-        <div class="pb"><div class="pf" style="width:${Math.round((total/Math.max(...Object.values(byUnit).map(b=>b.total),1))*100)}%;background:var(--leaf)"></div></div>
-      </div>`).join('')||`<div class="empty" style="padding:12px"><p>Sem dados</p></div>`}
-    </div>`:''}
-  </div>
-</div>`:''}
+<!-- TAB: GERAL — resumo visual do período (Marcia 02/dez) -->
+${tab==='geral' ? _renderGeralResumo({ base, filtered, validos, byPay, period, dt1Str, dt2Str, unit, periodLabel, dataVenda: _dataVenda, dManaus: _dManaus, loading: _relLoading }) : ''}
 
 <!-- TAB: POR USUARIO / COLABORADORES -->
 ${tab==='usuarios'?(()=>{
@@ -6863,6 +6483,377 @@ function _picosVendasHtml(P) {
     </table></div>
     <div style="font-size:11px;color:var(--muted);margin-top:6px;">🔥 mais vendas · 💰 mais faturamento · 💎 ticket mais alto (horários com volume relevante). Ticket em verde = acima da média do período.</div>
     <div style="background:#F8FAFC;border:1px solid #E2E8F0;border-radius:10px;padding:10px 12px;margin-top:10px;font-size:12.5px;line-height:1.7;"><b>📌 Leitura para a operação</b><br>${leitura.join('<br>')}</div>
+  </div>`;
+}
+
+// ── 📊 ABA GERAL — resumo visual do período (Marcia 02/dez) ─────────────────
+// Tudo calculado a partir das vendas válidas do período (mesma regra dos KPIs)
+// e comparado com o PERÍODO ANTERIOR EQUIVALENTE (ex.: Este Mês 1–2/dez vs
+// 1–2/nov; Semana vs os 8 dias antes). Data da venda = aprovação do pagamento.
+const _G_DIAS = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'];
+const _G_DIAS_C = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
+const _G_MES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
+const _gAdd = (ymd, n) => { const [y, m, d] = ymd.split('-').map(Number); return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10); };
+const _gDiff = (a, b) => { const p = (s) => { const [y, m, d] = s.split('-').map(Number); return Date.UTC(y, m - 1, d); }; return Math.round((p(b) - p(a)) / 86400000); };
+const _gDow = (ymd) => new Date(ymd + 'T12:00:00Z').getUTCDay();
+const _gHora = (ts) => { const t = new Date(ts).getTime(); return isNaN(t) ? -1 : new Date(t - 4 * 3600000).getUTCHours(); }; // Manaus UTC-4
+const _gBr = (ymd) => ymd.slice(8, 10) + '/' + ymd.slice(5, 7);
+const _gPct = (n, casas = 1) => (Number.isFinite(n) ? n : 0).toFixed(casas).replace('.', ',') + '%';
+const _gNum = (n, casas = 1) => (Number.isFinite(n) ? n : 0).toFixed(casas).replace('.', ',');
+const _gK = (v) => v >= 1000 ? 'R$ ' + (v / 1000).toFixed(v >= 10000 ? 0 : 1).replace('.', ',') + 'k' : 'R$ ' + Math.round(v);
+// Item tolerante (backend usa preco/subtotal; admin legado price/totalPrice)
+const _gQtd = (i) => Number(i?.qty ?? i?.quantidade ?? i?.quantity) || 1;
+const _gLinha = (i) => {
+  const tot = Number(i?.totalPrice ?? i?.subtotal ?? i?.total);
+  if (tot > 0) return tot;
+  const un = Number(i?.unitPrice ?? i?.price ?? i?.preco ?? i?.valor) || 0;
+  return un * _gQtd(i);
+};
+const _gNome = (i) => String(i?.name || i?.nome || i?.productName || i?.produto || '—').trim() || '—';
+
+function _gFaixasPeriodo(period, dt1Str, dt2Str, validos, dataVendaYmd) {
+  const hoje = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Manaus' });
+  if (period === 'todos') {
+    let min = hoje;
+    for (const o of validos) { const d = dataVendaYmd(o); if (d && d < min) min = d; }
+    return { cur: [min, hoje], prev: null, prevLabel: '' };
+  }
+  let [a, b] = _relRangeYmd(period, dt1Str, dt2Str);
+  if (b > hoje) b = hoje;
+  if (b < a) b = a;
+  let prev, prevLabel;
+  if (period === 'hoje' || period === 'ontem') {
+    prev = [_gAdd(a, -1), _gAdd(a, -1)];
+    prevLabel = period === 'hoje' ? 'ontem' : 'anteontem';
+  } else if (period === 'mes') {
+    // Mesmos dias do mês anterior (1 até o dia de hoje) — comparação justa com mês em andamento
+    const [y, m] = a.split('-').map(Number);
+    const ini = new Date(Date.UTC(y, m - 2, 1)).toISOString().slice(0, 10);
+    const ultimo = new Date(Date.UTC(y, m - 1, 0)).getUTCDate();
+    const dia = Math.min(Number(b.slice(8, 10)), ultimo);
+    const fim = ini.slice(0, 8) + String(dia).padStart(2, '0');
+    prev = [ini, fim];
+    prevLabel = `${_gBr(ini)}–${_gBr(fim)}`;
+  } else if (period === 'mes_ant') {
+    const [y, m] = a.split('-').map(Number);
+    const ini = new Date(Date.UTC(y, m - 2, 1)).toISOString().slice(0, 10);
+    const fim = new Date(Date.UTC(y, m - 1, 0)).toISOString().slice(0, 10);
+    prev = [ini, fim];
+    prevLabel = _G_MES[Number(ini.slice(5, 7)) - 1] + '/' + ini.slice(2, 4);
+  } else {
+    const n = _gDiff(a, b) + 1;
+    prev = [_gAdd(a, -n), _gAdd(a, -1)];
+    prevLabel = `${_gBr(prev[0])}–${_gBr(prev[1])}`;
+  }
+  return { cur: [a, b], prev, prevLabel };
+}
+
+// Garante que os pedidos do período anterior estejam carregados (o fetch
+// principal só traz o período atual). Retorna true enquanto carrega.
+function _gGarantePrev(prev, unit) {
+  if (!prev) return false;
+  const key = `${prev[0]}|${prev[1]}|${unit || 'all'}`;
+  if (S._relPrevFetchedKey === key) return false;
+  if (S._relPrevFetchingKey === key) return true;
+  S._relPrevFetchingKey = key;
+  GET(`/orders?from=${prev[0]}&to=${prev[1]}&limit=5000`).then(arr => {
+    if (Array.isArray(arr) && arr.length) {
+      const byId = new Map();
+      for (const o of (S.orders || [])) { if (o && o._id) byId.set(String(o._id), o); }
+      for (const o of arr) {
+        if (!o || !o._id) continue;
+        const id = String(o._id);
+        byId.set(id, byId.has(id) ? { ...byId.get(id), ...o } : o);
+      }
+      S.orders = [...byId.values()];
+    }
+  }).catch(() => {}).finally(() => {
+    S._relPrevFetchedKey = key; S._relPrevFetchingKey = null;
+    import('../main.js').then(m => m.render()).catch(() => {});
+  });
+  return true;
+}
+
+function _renderGeralResumo(ctx) {
+  const { base, filtered, validos, byPay, period, dt1Str, dt2Str, unit, periodLabel, dataVenda, dManaus, loading } = ctx;
+  const ymdVenda = (o) => dManaus(dataVenda(o));
+  const F = _gFaixasPeriodo(period, dt1Str, dt2Str, validos, ymdVenda);
+  const carregandoPrev = loading ? false : _gGarantePrev(F.prev, unit);
+  const prevValidos = F.prev
+    ? base.filter(o => { if (!isVendaRealizada(o)) return false; const d = ymdVenda(o); return d && d >= F.prev[0] && d <= F.prev[1]; })
+    : [];
+  const temPrev = !!F.prev && !carregandoPrev;
+  const prevTxt = F.prev ? F.prevLabel : '';
+
+  if (!validos.length) {
+    return `<div class="card" style="text-align:center;padding:30px;color:var(--muted);">${loading ? '⏳ Carregando as vendas do período…' : `Nenhuma venda confirmada em <b>${esc(periodLabel)}</b>.`}</div>`;
+  }
+
+  // ── Números do período ─────────────────────────────────────
+  const resumo = (arr) => {
+    const fat = arr.reduce((s, o) => s + (Number(o.total) || 0), 0);
+    let itens = 0, comItens = 0;
+    for (const o of arr) { const its = Array.isArray(o.items) ? o.items : []; if (its.length) { comItens++; itens += its.reduce((t, i) => t + _gQtd(i), 0); } }
+    const entregues = arr.filter(o => o.status === 'Entregue').length;
+    return { fat, n: arr.length, ticket: arr.length ? fat / arr.length : 0, ipp: comItens ? itens / comItens : 0, temItens: comItens > 0, pctEnt: arr.length ? entregues / arr.length * 100 : 0, entregues };
+  };
+  const A = resumo(validos), B = resumo(prevValidos);
+  const varP = (a, b) => b > 0 ? (a - b) / b * 100 : null;
+  const badge = (delta, { pp = false } = {}) => {
+    if (!temPrev) return carregandoPrev ? '<span style="font-size:11px;color:var(--muted);">comparando…</span>' : '';
+    if (delta == null) return '<span style="font-size:11px;color:var(--muted);">sem base anterior</span>';
+    const up = delta >= 0, cor = Math.abs(delta) < 0.05 ? '#64748B' : up ? '#15803D' : '#B91C1C', bg = Math.abs(delta) < 0.05 ? '#F1F5F9' : up ? '#DCFCE7' : '#FEE2E2';
+    return `<span style="display:inline-block;font-size:11.5px;font-weight:800;color:${cor};background:${bg};border-radius:999px;padding:2px 8px;">${up ? '▲' : '▼'} ${pp ? _gNum(Math.abs(delta)) + ' p.p.' : _gPct(Math.abs(delta))}</span>`;
+  };
+  const kpis = [
+    { l: 'Faturamento', v: $c(A.fat), ant: $c(B.fat), d: varP(A.fat, B.fat), cor: '#9F1239' },
+    { l: 'Vendas', v: String(A.n), ant: String(B.n), d: varP(A.n, B.n), cor: '#1D4ED8' },
+    { l: 'Ticket médio', v: $c(A.ticket), ant: $c(B.ticket), d: varP(A.ticket, B.ticket), cor: '#B45309' },
+    A.temItens ? { l: 'Itens por pedido', v: _gNum(A.ipp, 2), ant: B.temItens ? _gNum(B.ipp, 2) : '—', d: B.temItens ? varP(A.ipp, B.ipp) : null, cor: '#7C3AED' } : null,
+    { l: 'Vendas entregues', v: _gPct(A.pctEnt, 0), ant: B.n ? _gPct(B.pctEnt, 0) : '—', d: B.n ? A.pctEnt - B.pctEnt : null, pp: true, cor: '#15803D', sub: `${A.entregues} de ${A.n}` },
+  ].filter(Boolean);
+  const faixaKpis = `<div class="card" style="margin-bottom:14px;border-top:4px solid #9F1239;">
+    <div style="display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:6px;margin-bottom:10px;">
+      <div style="font-weight:900;font-size:15px;">📊 Resumo de ${esc(periodLabel)}</div>
+      <div style="font-size:11px;color:var(--muted);">${F.prev ? `Comparado com o período anterior equivalente: <b>${esc(prevTxt)}</b>${carregandoPrev ? ' · carregando…' : ''}` : 'Sem comparativo para “Todos”.'}</div>
+    </div>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;">
+      ${kpis.map(k => `<div style="background:#FFF;border:1px solid #E2E8F0;border-left:4px solid ${k.cor};border-radius:10px;padding:10px 12px;">
+        <div style="font-size:10.5px;color:#475569;text-transform:uppercase;letter-spacing:.4px;font-weight:800;">${k.l}</div>
+        <div style="font-size:21px;font-weight:900;color:#0F172A;margin:2px 0 4px;white-space:nowrap;">${k.v}</div>
+        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">${badge(k.d, { pp: k.pp })}${temPrev ? `<span style="font-size:10.5px;color:var(--muted);">antes ${k.ant}</span>` : ''}</div>
+        ${k.sub ? `<div style="font-size:10.5px;color:var(--muted);margin-top:2px;">${k.sub}</div>` : ''}
+      </div>`).join('')}
+    </div>
+  </div>`;
+
+  // ── Faturamento ao longo do período (barras SVG) ───────────
+  const nDias = _gDiff(F.cur[0], F.cur[1]) + 1;
+  let pontos = [], modo = 'dia';
+  if (nDias === 1) {
+    modo = 'hora';
+    const hA = new Array(24).fill(0), hB = new Array(24).fill(0);
+    validos.forEach(o => { const h = _gHora(o.createdAt); if (h >= 0) hA[h] += Number(o.total) || 0; });
+    prevValidos.forEach(o => { const h = _gHora(o.createdAt); if (h >= 0) hB[h] += Number(o.total) || 0; });
+    let h0 = 23, h1 = 0;
+    for (let h = 0; h < 24; h++) if (hA[h] || hB[h]) { h0 = Math.min(h0, h); h1 = Math.max(h1, h); }
+    if (h0 > h1) { h0 = 8; h1 = 20; }
+    h0 = Math.min(h0, 8); h1 = Math.max(h1, 18);
+    for (let h = h0; h <= h1; h++) pontos.push({ rot: h + 'h', tip: h + 'h', a: hA[h], b: hB[h] });
+  } else if (nDias > 62) {
+    modo = 'mes';
+    const porMes = {};
+    validos.forEach(o => { const d = ymdVenda(o); if (d) porMes[d.slice(0, 7)] = (porMes[d.slice(0, 7)] || 0) + (Number(o.total) || 0); });
+    const meses = Object.keys(porMes).sort();
+    pontos = meses.map(ym => ({ rot: _G_MES[Number(ym.slice(5, 7)) - 1] + '/' + ym.slice(2, 4), tip: ym, a: porMes[ym], b: 0 }));
+  } else {
+    const dA = {}, dB = {};
+    validos.forEach(o => { const d = ymdVenda(o); if (d) dA[d] = (dA[d] || 0) + (Number(o.total) || 0); });
+    prevValidos.forEach(o => { const d = ymdVenda(o); if (d) dB[d] = (dB[d] || 0) + (Number(o.total) || 0); });
+    for (let i = 0; i < nDias; i++) {
+      const d = _gAdd(F.cur[0], i);
+      const p = F.prev ? _gAdd(F.prev[0], i) : null;
+      pontos.push({ rot: nDias <= 14 ? `${_G_DIAS_C[_gDow(d)]} ${d.slice(8, 10)}` : d.slice(8, 10), tip: `${_G_DIAS_C[_gDow(d)]} ${_gBr(d)}`, tipB: p && p <= F.prev[1] ? _gBr(p) : '', a: dA[d] || 0, b: p && p <= F.prev[1] ? (dB[p] || 0) : 0 });
+    }
+  }
+  const comB = temPrev && modo !== 'mes' && pontos.some(p => p.b > 0);
+  const W = 740, H = 230, pL = 52, pR = 10, pT = 18, pB = 34;
+  const iW = W - pL - pR, iH = H - pT - pB, n = Math.max(1, pontos.length), gW = iW / n;
+  const bW = Math.max(2, Math.min(comB ? gW * 0.38 : gW * 0.62, 26));
+  const maxV = Math.max(1, ...pontos.map(p => Math.max(p.a, comB ? p.b : 0)));
+  const melhorIdx = pontos.reduce((bi, p, i) => p.a > pontos[bi].a ? i : bi, 0);
+  const passo = Math.ceil(n / 16);
+  const yv = (v) => pT + iH - (v / maxV) * iH;
+  const barras = pontos.map((p, i) => {
+    const cx = pL + gW * i + gW / 2;
+    const xA = comB ? cx + 1 : cx - bW / 2;
+    const corA = i === melhorIdx && p.a > 0 ? '#15803D' : '#9F1239';
+    return `${comB ? `<rect x="${(cx - bW - 1).toFixed(1)}" y="${yv(p.b).toFixed(1)}" width="${bW.toFixed(1)}" height="${(pT + iH - yv(p.b)).toFixed(1)}" fill="#CBD5E1" rx="2"><title>${prevTxt}${p.tipB ? ' · ' + p.tipB : ''}: ${$c(p.b)}</title></rect>` : ''}
+      <rect x="${xA.toFixed(1)}" y="${yv(p.a).toFixed(1)}" width="${bW.toFixed(1)}" height="${(pT + iH - yv(p.a)).toFixed(1)}" fill="${corA}" rx="2"><title>${p.tip}: ${$c(p.a)}</title></rect>
+      ${n <= 12 && p.a > 0 ? `<text x="${(xA + bW / 2).toFixed(1)}" y="${(yv(p.a) - 4).toFixed(1)}" text-anchor="middle" font-size="9.5" font-weight="700" fill="#1E293B">${_gK(p.a)}</text>` : ''}
+      ${i % passo === 0 || i === n - 1 ? `<text x="${cx.toFixed(1)}" y="${H - pB + 14}" text-anchor="middle" font-size="10" fill="#475569">${p.rot}</text>` : ''}`;
+  }).join('');
+  const grade = [0, 0.5, 1].map(f => `<line x1="${pL}" y1="${(pT + iH - iH * f).toFixed(1)}" x2="${W - pR}" y2="${(pT + iH - iH * f).toFixed(1)}" stroke="#E2E8F0" stroke-dasharray="2 3"/><text x="${pL - 5}" y="${(pT + iH - iH * f + 3).toFixed(1)}" text-anchor="end" font-size="9.5" fill="#94A3B8">${_gK(maxV * f)}</text>`).join('');
+  const diasComVenda = pontos.filter(p => p.a > 0).length;
+  const tituloGraf = modo === 'hora' ? '⏱️ Faturamento por hora do dia' : modo === 'mes' ? '📆 Faturamento por mês' : '📆 Faturamento dia a dia';
+  const grafico = `<div class="card" style="margin-bottom:14px;">
+    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:6px;">
+      <div style="font-weight:900;font-size:15px;">${tituloGraf}</div>
+      <div style="display:flex;gap:12px;font-size:11px;flex-wrap:wrap;">
+        <span style="display:flex;align-items:center;gap:4px;"><span style="width:11px;height:11px;background:#9F1239;border-radius:2px;display:inline-block;"></span>${esc(periodLabel)}</span>
+        ${comB ? `<span style="display:flex;align-items:center;gap:4px;"><span style="width:11px;height:11px;background:#CBD5E1;border-radius:2px;display:inline-block;"></span>${esc(prevTxt)}</span>` : ''}
+        <span style="display:flex;align-items:center;gap:4px;"><span style="width:11px;height:11px;background:#15803D;border-radius:2px;display:inline-block;"></span>melhor ${modo === 'hora' ? 'hora' : modo === 'mes' ? 'mês' : 'dia'}</span>
+      </div>
+    </div>
+    <svg viewBox="0 0 ${W} ${H}" width="100%" preserveAspectRatio="xMidYMid meet" style="display:block;max-height:300px;">${grade}${barras}</svg>
+    <div style="font-size:11px;color:var(--muted);margin-top:4px;">${modo === 'dia' ? `Média por dia com venda: <b>${$c(diasComVenda ? A.fat / diasComVenda : 0)}</b> · melhor dia: <b>${pontos[melhorIdx].tip} (${$c(pontos[melhorIdx].a)})</b>` : modo === 'hora' ? 'Pela hora em que o pedido foi lançado.' : 'Período longo: agrupado por mês.'}${comB && modo === 'dia' ? ' · barras cinza = mesmo dia (1º, 2º…) do período anterior' : ''}</div>
+  </div>`;
+
+  // ── Barras horizontais reutilizáveis ───────────────────────
+  const barrasH = (linhas, cor) => {
+    const tot = linhas.reduce((s, x) => s + x.v, 0) || 1;
+    const max = Math.max(1, ...linhas.map(x => x.v));
+    return linhas.map(x => `<div style="margin-bottom:9px;">
+      <div style="display:flex;justify-content:space-between;gap:8px;font-size:12.5px;margin-bottom:3px;flex-wrap:wrap;">
+        <span style="font-weight:700;">${x.nome}${x.qtd != null ? ` <span style="font-weight:500;color:var(--muted);">· ${x.qtd}</span>` : ''}</span>
+        <span style="white-space:nowrap;"><b>${$c(x.v)}</b> <span style="color:var(--muted);">${_gPct(x.v / tot * 100)}</span>${x.extra || ''}</span>
+      </div>
+      <div style="height:10px;background:#F1F5F9;border-radius:6px;overflow:hidden;"><div style="height:100%;width:${(x.v / max * 100).toFixed(1)}%;background:${cor};border-radius:6px;"></div></div>
+    </div>`).join('');
+  };
+
+  // ── Canais ─────────────────────────────────────────────────
+  const canA = {}, canB = {};
+  validos.forEach(o => { const k = canalDoPedido(o); if (!canA[k]) canA[k] = { qty: 0, total: 0 }; canA[k].qty++; canA[k].total += Number(o.total) || 0; });
+  prevValidos.forEach(o => { const k = canalDoPedido(o); canB[k] = (canB[k] || 0) + (Number(o.total) || 0); });
+  const canais = CANAIS.filter(k => (canA[k]?.total || 0) > 0 || (temPrev && canB[k] > 0))
+    .map(k => ({ k, nome: CANAL_INFO[k].label, v: canA[k]?.total || 0, qtd: (canA[k]?.qty || 0) + ' vendas', ant: canB[k] || 0 }))
+    .sort((x, y) => y.v - x.v);
+  canais.forEach(c => {
+    if (!temPrev) return;
+    const d = varP(c.v, c.ant);
+    c.extra = ' ' + (d == null ? (c.v > 0 ? '<span style="font-size:10.5px;font-weight:800;color:#1D4ED8;">novo</span>' : '') : `<span style="font-size:10.5px;font-weight:800;color:${d >= 0 ? '#15803D' : '#B91C1C'};">${d >= 0 ? '▲' : '▼'}${_gPct(Math.abs(d), 0)}</span>`);
+  });
+  const cardCanais = `<div class="card" style="margin-bottom:14px;">
+    <div style="font-weight:900;font-size:15px;margin-bottom:8px;">📡 De onde vem o faturamento (canais)</div>
+    ${barrasH(canais, '#9F1239')}
+    ${temPrev ? `<div style="font-size:10.5px;color:var(--muted);">▲▼ = variação do faturamento do canal vs ${esc(prevTxt)}.</div>` : ''}
+  </div>`;
+
+  // ── Formas de pagamento (múltiplo já dividido) ─────────────
+  const pags = Object.entries(byPay || {}).map(([f, x]) => ({ nome: esc(f), v: Number(x.total) || 0, qtd: x.qty + 'x' })).filter(x => x.v > 0).sort((x, y) => y.v - x.v);
+  const cardPag = `<div class="card" style="margin-bottom:14px;">
+    <div style="font-weight:900;font-size:15px;margin-bottom:8px;">💳 Como os clientes pagam</div>
+    ${pags.length ? barrasH(pags, '#1D4ED8') : '<div style="color:var(--muted);font-size:12px;">Sem dados.</div>'}
+    <div style="font-size:10.5px;color:var(--muted);">Pagamento múltiplo dividido entre as formas usadas.</div>
+  </div>`;
+
+  // ── Produtos ───────────────────────────────────────────────
+  const prod = {};
+  validos.forEach(o => (Array.isArray(o.items) ? o.items : []).forEach(i => {
+    const nm = _gNome(i);
+    if (!prod[nm]) prod[nm] = { q: 0, v: 0 };
+    prod[nm].q += _gQtd(i); prod[nm].v += _gLinha(i);
+  }));
+  const prodArr = Object.entries(prod).map(([nome, x]) => ({ nome, ...x }));
+  const totProd = prodArr.reduce((s, x) => s + x.v, 0);
+  const topV = [...prodArr].sort((a, b) => b.v - a.v).slice(0, 8);
+  const topQ = [...prodArr].sort((a, b) => b.q - a.q || b.v - a.v).slice(0, 8);
+  const listaProd = (arr, campo, cor) => {
+    const max = Math.max(1, ...arr.map(x => x[campo]));
+    return arr.map((x, i) => `<div style="margin-bottom:7px;">
+      <div style="display:flex;justify-content:space-between;gap:8px;font-size:12px;margin-bottom:2px;">
+        <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"><b style="color:${cor};">${i + 1}.</b> ${esc(x.nome)}</span>
+        <span style="white-space:nowrap;">${campo === 'v' ? `<b>${$c(x.v)}</b> <span style="color:var(--muted);">${x.q} un</span>` : `<b>${x.q} un</b> <span style="color:var(--muted);">${$c(x.v)}</span>`}</span>
+      </div>
+      <div style="height:7px;background:#F1F5F9;border-radius:5px;overflow:hidden;"><div style="height:100%;width:${(x[campo] / max * 100).toFixed(1)}%;background:${cor};"></div></div>
+    </div>`).join('');
+  };
+  const cardProd = prodArr.length ? `<div class="card" style="margin-bottom:14px;">
+    <div style="font-weight:900;font-size:15px;margin-bottom:8px;">🌹 Produtos campeões do período</div>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px;">
+      <div><div style="font-size:11px;font-weight:800;color:#9F1239;text-transform:uppercase;margin-bottom:6px;">💰 Por faturamento</div>${listaProd(topV, 'v', '#9F1239')}</div>
+      <div><div style="font-size:11px;font-weight:800;color:#B45309;text-transform:uppercase;margin-bottom:6px;">📦 Por quantidade</div>${listaProd(topQ, 'q', '#B45309')}</div>
+    </div>
+    <div style="font-size:10.5px;color:var(--muted);margin-top:4px;">${prodArr.length} produtos diferentes vendidos · os 8 primeiros somam ${_gPct(totProd ? topV.reduce((s, x) => s + x.v, 0) / totProd * 100 : 0, 0)} do valor em produtos.</div>
+  </div>` : '';
+
+  // ── Quando vende mais (dia da semana + horário) ────────────
+  const dow0 = _gDow(F.cur[0]);
+  const ocorr = [0, 1, 2, 3, 4, 5, 6].map(w => Math.floor(nDias / 7) + (((w - dow0 + 7) % 7) < nDias % 7 ? 1 : 0));
+  const dowV = [0, 0, 0, 0, 0, 0, 0], dowN = [0, 0, 0, 0, 0, 0, 0];
+  validos.forEach(o => { const d = ymdVenda(o); if (!d) return; const w = _gDow(d); dowV[w] += Number(o.total) || 0; dowN[w]++; });
+  const dowMed = dowV.map((v, i) => ocorr[i] ? v / ocorr[i] : 0);
+  const usaDow = nDias >= 7;
+  const ordDow = [0, 1, 2, 3, 4, 5, 6].filter(i => ocorr[i]).sort((a, b) => dowMed[b] - dowMed[a]);
+  const melhorDow = ordDow[0], piorDow = ordDow[ordDow.length - 1];
+  const mediaDia = nDias ? A.fat / nDias : 0;
+  const hN = new Array(24).fill(0), hV = new Array(24).fill(0);
+  validos.forEach(o => { const h = _gHora(o.createdAt); if (h >= 0) { hN[h]++; hV[h] += Number(o.total) || 0; } });
+  const picoH = hN.indexOf(Math.max(...hN));
+  let jan = 0, janV = -1;
+  for (let h = 0; h <= 21; h++) { const s = hN[h] + hN[h + 1] + hN[h + 2]; if (s > janV) { janV = s; jan = h; } }
+  const maxDow = Math.max(1, ...dowMed);
+  const cardQuando = `<div class="card" style="margin-bottom:14px;">
+    <div style="font-weight:900;font-size:15px;margin-bottom:8px;">🗓️ Quando a loja vende mais</div>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px;margin-bottom:10px;">
+      ${usaDow && melhorDow != null ? `<div style="background:#F0FDF4;border:1px solid #BBF7D0;border-radius:10px;padding:8px 10px;"><div style="font-size:10.5px;font-weight:800;color:#15803D;text-transform:uppercase;">🏆 Melhor dia</div><div style="font-size:15px;font-weight:900;">${_G_DIAS[melhorDow]}</div><div style="font-size:11px;color:var(--muted);">média ${$c(dowMed[melhorDow])} por ${_G_DIAS[melhorDow]}</div></div>` : ''}
+      ${usaDow && piorDow != null && piorDow !== melhorDow ? `<div style="background:#FEF2F2;border:1px solid #FECACA;border-radius:10px;padding:8px 10px;"><div style="font-size:10.5px;font-weight:800;color:#B91C1C;text-transform:uppercase;">🐢 Dia mais fraco</div><div style="font-size:15px;font-weight:900;">${_G_DIAS[piorDow]}</div><div style="font-size:11px;color:var(--muted);">média ${$c(dowMed[piorDow])} por ${_G_DIAS[piorDow]}</div></div>` : ''}
+      ${hN[picoH] > 0 ? `<div style="background:#FFFBEB;border:1px solid #FDE68A;border-radius:10px;padding:8px 10px;"><div style="font-size:10.5px;font-weight:800;color:#B45309;text-transform:uppercase;">🔥 Horário de pico</div><div style="font-size:15px;font-weight:900;">${picoH}h</div><div style="font-size:11px;color:var(--muted);">${hN[picoH]} vendas (${_gPct(hN[picoH] / A.n * 100, 0)}) · janela forte ${jan}h–${jan + 3}h</div></div>` : ''}
+    </div>
+    ${usaDow ? `<div style="display:grid;grid-template-columns:repeat(7,1fr);gap:4px;align-items:end;height:90px;">
+      ${[1, 2, 3, 4, 5, 6, 0].map(i => `<div style="display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%;" title="${_G_DIAS[i]}: ${$c(dowV[i])} em ${ocorr[i]} dia(s) · ${dowN[i]} vendas">
+        <div style="font-size:9.5px;font-weight:700;color:#475569;">${ocorr[i] ? _gK(dowMed[i]) : '—'}</div>
+        <div style="width:70%;max-width:34px;height:${Math.max(2, dowMed[i] / maxDow * 56).toFixed(0)}px;background:${i === melhorDow ? '#15803D' : i === piorDow ? '#FCA5A5' : '#9F1239'};border-radius:4px 4px 0 0;"></div>
+        <div style="font-size:11px;font-weight:800;margin-top:2px;">${_G_DIAS_C[i]}</div>
+      </div>`).join('')}
+    </div>
+    <div style="font-size:10.5px;color:var(--muted);margin-top:4px;">Média de faturamento por dia da semana no período (total do dia ÷ quantas vezes ele apareceu).</div>`
+    : '<div style="font-size:11px;color:var(--muted);">Para comparar dias da semana, escolha um período de 7 dias ou mais (Semana, Este Mês…).</div>'}
+  </div>`;
+
+  // ── 💡 Leitura do período (frases automáticas) ─────────────
+  const frases = [];
+  const dFat = varP(A.fat, B.fat), dN = varP(A.n, B.n), dT = varP(A.ticket, B.ticket);
+  if (temPrev && dFat != null && Math.abs(dFat) >= 1) {
+    const motivo = (dN != null && dT != null)
+      ? (Math.abs(dN) >= Math.abs(dT)
+        ? `${dN >= 0 ? 'mais' : 'menos'} vendas (${dN >= 0 ? '+' : '−'}${_gPct(Math.abs(dN), 0)})`
+        : `ticket ${dT >= 0 ? 'maior' : 'menor'} (${dT >= 0 ? '+' : '−'}${_gPct(Math.abs(dT), 0)})`)
+      : '';
+    frases.push(`${dFat >= 0 ? '📈' : '📉'} Faturamento <b>${dFat >= 0 ? 'subiu' : 'caiu'} ${_gPct(Math.abs(dFat))}</b> vs ${esc(prevTxt)} (${$c(A.fat)} contra ${$c(B.fat)})${motivo ? `, puxado principalmente por ${motivo}` : ''}.`);
+  }
+  if (temPrev) {
+    const relevante = (c) => Math.max(c.v, c.ant) >= A.fat * 0.03;
+    const deltas = canais.filter(relevante).map(c => ({ ...c, dR: c.v - c.ant, dP: varP(c.v, c.ant) }));
+    const sobe = deltas.filter(c => c.dR > 0).sort((a, b) => b.dR - a.dR)[0];
+    const desce = deltas.filter(c => c.dR < 0).sort((a, b) => a.dR - b.dR)[0];
+    if (sobe && (sobe.dP == null || sobe.dP >= 5)) frases.push(`🚀 <b>${sobe.nome}</b> foi o canal que mais cresceu: +${$c(sobe.dR)}${sobe.dP != null ? ` (+${_gPct(sobe.dP, 0)})` : ''}.`);
+    if (desce && desce.dP != null && desce.dP <= -5) frases.push(`⚠️ <b>${desce.nome}</b> foi o canal que mais caiu: −${$c(-desce.dR)} (−${_gPct(Math.abs(desce.dP), 0)}). Vale olhar anúncios, atendimento e vitrine desse canal.`);
+  }
+  if (canais[0] && A.fat > 0) {
+    const share = canais[0].v / A.fat * 100;
+    if (share >= 60) frases.push(`🎯 <b>${canais[0].nome}</b> responde por <b>${_gPct(share, 0)}</b> do faturamento — dependência alta de um canal só${canais[1] ? `; fortalecer <b>${canais[1].nome}</b> reduz o risco` : ''}.`);
+  }
+  if (temPrev && dT != null && Math.abs(dT) >= 5) {
+    frases.push(dT > 0
+      ? `🧾 Ticket médio subiu ${_gPct(dT, 0)} (${$c(A.ticket)}) — os clientes estão comprando mais por pedido.`
+      : `🧾 Ticket médio caiu ${_gPct(Math.abs(dT), 0)} (${$c(A.ticket)}). Oferecer adicionais (chocolate, balão, cartão) no fechamento ajuda a recuperar.`);
+  }
+  if (A.temItens && A.ipp > 0 && A.ipp < 1.5 && frases.length < 6) frases.push(`🛍️ Média de <b>${_gNum(A.ipp, 2)} item por pedido</b> — há espaço para vender adicionais em cada atendimento.`);
+  if (usaDow && nDias >= 14 && piorDow != null && piorDow !== melhorDow && mediaDia > 0 && dowMed[piorDow] < mediaDia * 0.75) {
+    frases.push(`📅 <b>${_G_DIAS[piorDow][0].toUpperCase() + _G_DIAS[piorDow].slice(1)}</b> é o dia mais fraco (média ${$c(dowMed[piorDow])}, ${_gPct((1 - dowMed[piorDow] / mediaDia) * 100, 0)} abaixo da média diária) — bom dia para promoção ou campanha no WhatsApp.`);
+  }
+  if (pags[0]) {
+    const totPag = pags.reduce((s, x) => s + x.v, 0) || 1;
+    frases.push(`💳 <b>${pags[0].nome}</b> é a forma de pagamento predominante: ${_gPct(pags[0].v / totPag * 100, 0)} do valor recebido.`);
+  }
+  if (topV[0] && totProd > 0 && topV[0].v / totProd >= 0.1) frases.push(`🌹 <b>${esc(topV[0].nome)}</b> é o produto que mais fatura (${_gPct(topV[0].v / totProd * 100, 0)} do valor em produtos) — mantenha estoque e destaque nos anúncios.`);
+  const cancel = filtered.filter(o => o.status === 'Cancelado');
+  if (filtered.length >= 10 && cancel.length / filtered.length >= 0.05) frases.push(`🚫 ${cancel.length} pedidos cancelados no período (${_gPct(cancel.length / filtered.length * 100, 0)} dos lançados) — vale entender os motivos.`);
+  if (period === 'mes' && nDias >= 3) {
+    const [y, m] = F.cur[0].split('-').map(Number);
+    const diasMes = new Date(Date.UTC(y, m, 0)).getUTCDate();
+    // usa só dias fechados (até ontem) pra não puxar a média pra baixo com o dia em andamento
+    const fechados = nDias - 1;
+    const fatFech = validos.filter(o => ymdVenda(o) < F.cur[1]).reduce((s, o) => s + (Number(o.total) || 0), 0);
+    if (fechados >= 3 && fatFech > 0) frases.push(`🔮 No ritmo dos dias já fechados (${$c(fatFech / fechados)}/dia), o mês fecharia perto de <b>${$c(fatFech / fechados * diasMes)}</b> (projeção simples, sem considerar datas especiais).`);
+  }
+  const cardLeitura = frases.length ? `<div class="card" style="margin-bottom:14px;border-left:4px solid #B45309;background:linear-gradient(135deg,#FFFBEB,#FFF);">
+    <div style="font-weight:900;font-size:15px;margin-bottom:6px;">💡 Leitura do período</div>
+    <ul style="margin:0;padding-left:18px;font-size:13px;line-height:1.75;">${frases.slice(0, 6).map(f => `<li>${f}</li>`).join('')}</ul>
+  </div>` : '';
+
+  return `<div style="${loading ? 'opacity:.5;pointer-events:none;' : ''}">
+    ${faixaKpis}
+    ${cardLeitura}
+    ${grafico}
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:0 14px;">
+      <div>${cardCanais}</div>
+      <div>${cardPag}</div>
+    </div>
+    ${cardProd}
+    ${cardQuando}
   </div>`;
 }
 

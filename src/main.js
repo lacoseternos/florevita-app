@@ -6139,8 +6139,9 @@ async function init(){
     // Sincroniza relogio com o servidor (corrige devices com hora/fuso errado)
     // Critico para o modulo Ponto Eletronico.
     import('./services/serverClock.js').then(m => m.syncServerClock()).catch(()=>{});
-    // Alertas de pagamento pendente (push no canto inferior direito)
-    import('./services/paymentAlerts.js').then(m => m.startPaymentAlerts?.()).catch(()=>{});
+    // Alertas de pagamento pendente no canto da tela: DESLIGADOS (Marcia 02/dez —
+    // incomodavam). A Recuperação de vendas em Pedidos cobre esses casos.
+    // import('./services/paymentAlerts.js').then(m => m.startPaymentAlerts?.()).catch(()=>{});
     // Real-time: SSE para sincronizacao automatica entre maquinas
     // (elimina F5 manual quando outra unidade lanca/atualiza pedido).
     import('./services/realtime.js').then(m => m.startRealtime?.()).catch(()=>{});
@@ -6148,6 +6149,8 @@ async function init(){
     import('./services/relampagoWidget.js').then(m => m.startRelampagoWidget?.()).catch(()=>{});
     // 🎯 Aviso "falta pouco" das missões no canto da tela (Marcia 25/nov)
     import('./services/missaoNudge.js').then(m => m.startMissaoNudge?.()).catch(()=>{});
+    // ⭐ Sexta: lembrete de pagar as Estrelas e definir a próxima semana (Marcia 02/dez)
+    import('./services/lembreteEstrelas.js').then(m => m.startLembreteEstrelas?.()).catch(()=>{});
     // ⚡ Entrega Express liberada/pausada (aviso no canto + selo no PDV)
     import('./services/expressStatus.js').then(m => m.startExpressStatus?.()).catch(()=>{});
 

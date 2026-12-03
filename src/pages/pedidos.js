@@ -53,9 +53,13 @@ const RESGATE_FF = '🌸 Recuperação Flower Friday';
 const _ehFF = (o) => String(o.campanha || '') === 'flower-friday';
 const _ehSite = (o) => /e-?commerce|site/i.test(String(o.source || ''));
 const _ehWhats = (o) => { const c = String(o.source || '').toLowerCase(); return c === '' || c === 'pdv' || c.includes('whatsapp'); };
+// Recuperação (Marcia 02/dez): entram também os CANCELADOS sem pagamento
+// (abandonado, desistiu…), exceto pedido duplicado (o cliente já tem outro).
+const _ehDuplicado = (o) => /duplicad/i.test(String(o.motivoCancelamento || ''));
 function _podeRecuperar(o) {
+  if (o.status === 'Cancelado' && _ehDuplicado(o)) return false;
   if (_ehSite(o)) return ['Aguardando', 'Cancelado'].includes(o.status);
-  if (!_ehWhats(o) || o.status !== 'Aguardando') return false;
+  if (!_ehWhats(o) || !['Aguardando', 'Cancelado'].includes(o.status)) return false;
   if (!/^(aguardando pagamento|cancelado)$/i.test(String(o.paymentStatus || '').trim())) return false;
   return !/dinheiro|entrega|retirada|bemol|giuliana|ifood/i.test(String(o.payment || ''));
 }
@@ -79,7 +83,7 @@ export function pedidosParaResgate(orders, agora = Date.now()) {
   for (const o of orders || []) {
     const f = _foneResg(o), t = +new Date(o.createdAt);
     if (!f || _pagoResg(o) || !_podeRecuperar(o)) continue;
-    if (!entregaAindaPossivel(o, agora)) continue;
+    // Data de entrega já passou: ainda vale chamar (dá pra reagendar), por até 7 dias.
     if (agora - t < 30 * 60000 || agora - t > 7 * 864e5 || (pagoDepois[f] || 0) >= t) continue;
     if (!ultimo.has(f) || +new Date(ultimo.get(f).createdAt) < t) ultimo.set(f, o);
   }
@@ -125,7 +129,10 @@ export function mensagemResgate(o) {
     const dadosFF = `${linhas}${o.recipient ? '\n💐 Para: ' + o.recipient : ''}${data ? '\n📅 Entrega: ' + data + (horarioEntrega(o) ? ' (' + horarioEntrega(o) + ')' : '') : ''}\n💎 Total: ${economia > 0.009 ? '~' + brl(tot + economia) + '~ ' : ''}*${brl(tot)}*${economia > 0.009 ? '\n🎉 Você economiza ' + brl(economia) : ''}`;
     return `Olá, ${nome}! 🌸 Aqui é da Floricultura Laços Eternos.\n\nVi que o pagamento do seu pedido da *Flower Friday*${num ? ' *#' + num + '*' : ''} ainda não foi concluído:\n\n${dadosFF}\n\nOs *15% OFF* e o *brinde* valem só hoje, até as 17h30! 🎁 Posso te mandar o link ou os dados do Pix pra garantir? 😊`;
   }
-  if (!_ehSite(o)) return `Olá, ${nome}! 🌹 Aqui é da Floricultura Laços Eternos.\n\nSeu pedido${num ? ' *#' + num + '*' : ''} já está anotado, *falta só o pagamento* para confirmarmos:\n\n${dados}\n\nPosso te enviar o link ou os dados do Pix? 😊`;
+  // Data passou ou pedido cancelado: oferece reagendar (Marcia 02/dez).
+  if (!entregaAindaPossivel(o) || o.status === 'Cancelado') return `Olá, ${nome}! 🌹 Aqui é da Floricultura Laços Eternos.\n\nVi que o seu pedido${num ? ' *#' + num + '*' : ''} acabou não sendo concluído:\n\n${dados}\n\nAinda quer presentear? Posso reagendar para uma nova data e te enviar o pagamento por Pix ou link — do jeito que for mais fácil pra você. 💐😊`;
+  // WhatsApp: o link já foi enviado quando o pedido foi lançado (Marcia 02/dez).
+  if (!_ehSite(o)) return `Olá, ${nome}! 🌹 Aqui é da Floricultura Laços Eternos.\n\nPassando para saber se deu tudo certo com o pagamento do seu pedido${num ? ' *#' + num + '*' : ''}:\n\n${dados}\n\nTeve alguma dificuldade com o link? Se preferir, posso te enviar a chave Pix. Qualquer coisa, estou aqui pra te ajudar! 😊`;
   return `Olá, ${nome}! 🌹 Aqui é da Floricultura Laços Eternos.\n\nVi que o pagamento do seu pedido${num ? ' *#' + num + '*' : ''} não foi concluído:\n\n${dados}\n\nPosso te ajudar a finalizar? Se preferir, te mando o link de pagamento de novo ou fechamos por aqui mesmo. 😊`;
 }
 // Na aba Resgate: só o necessário para chamar o cliente.
@@ -556,6 +563,7 @@ export function renderPedidos(){
   const tmrwStr = _addDays(todayStr, 1);
   const yesterdayStr = _addDays(todayStr, -1);
 
+  if (['Em preparo','Pronto','Reentrega','🌸 Recuperação Flower Friday'].includes(S._fStatus)) S._fStatus = 'Todos'; // abas retiradas (02/dez)
   const fStatus  = S._fStatus||'Todos';
   const _resgateIds = pedidosParaResgate(S.orders);
   const _resgateFFIds = pedidosParaResgateFF(S.orders);
@@ -957,7 +965,8 @@ export function renderPedidos(){
   // Marcia (13/jun/2026): aba 'Cancelados' incluida (vermelha pra
   // ficar visualmente clara). Por default cancelados ainda nao aparecem
   // na visao 'Todos' — so quando ela clica direto nessa aba.
-  const statuses=['Todos','Aguardando','Em preparo','Pronto','Saiu p/ entrega','Entregue','Reentrega','Cancelado',RESGATE,RESGATE_FF];
+  // Abas enxutas (Marcia 02/dez): sem Em preparo, Pronto, Reentrega e Recuperação Flower Friday.
+  const statuses=['Todos','Aguardando','Saiu p/ entrega','Entregue','Cancelado',RESGATE];
   const bairros=[...new Set(S.orders.map(o=>(o.deliveryNeighborhood||o.deliveryZone||'').trim()).filter(Boolean))].sort();
   // Só usuárias ativas (a selecionada continua na lista, mesmo inativa).
   const _ativos = _nomesAtivos();

@@ -42,7 +42,11 @@ const CICLO_DESDE = '2026-11-09';
 const _MESES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
 const cicloN = (wk) => Math.floor((Number(somar(wk, 3).slice(8, 10)) - 1) / 7) + 1;
 const cicloMesTxt = (wk) => _MESES[Number(somar(wk, 3).slice(5, 7)) - 1];
-const rotuloSemana = (wk) => wk >= '2026-11-02' ? `Ciclo ${cicloN(wk)} de ${cicloMesTxt(wk)} · semana de ${br(wk)}` : `${br(wk)} a ${br(somar(wk, 6))}`;
+// Desde 28/11 a semana vai de SÁBADO a SEXTA (paga na sexta) — Marcia 02/dez. wk = a segunda do meio.
+const SEMANAL_WK = '2026-11-30';
+const rotuloSemana = (wk) => wk >= SEMANAL_WK ? `Ciclo ${cicloN(wk)} de ${cicloMesTxt(wk)} · sáb ${br(somar(wk, -2))} a sex ${br(somar(wk, 4))}` : wk >= '2026-11-02' ? `Ciclo ${cicloN(wk)} de ${cicloMesTxt(wk)} · semana de ${br(wk)}` : `${br(wk)} a ${br(somar(wk, 6))}`;
+// Dia qualquer → semana dele (sáb–sex a partir de 28/11; antes, seg–dom).
+const semanaDoDia = (d) => { if (d < '2026-11-28') return segundaDe(d); const w = new Date(d + 'T12:00:00Z').getUTCDay(); return somar(somar(d, -((w + 1) % 7)), 2); };
 const hojeISO = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Manaus' });
 
 // ── cardápio ──
@@ -218,8 +222,8 @@ export function renderCampanha() {
   const nav = [['missoes', '🎯 Missões'], ['pagar', '💰 Pagamentos'], ['ranking', '🏅 Ranking'], ['ajustes', '⚙️ Ajustes']]
     .map(([k, l]) => `<button type="button" class="${area === k ? 'on' : ''}" onclick="esArea('${k}')">${l}${k === 'pagar' && nPagar ? `<span class="badge">${nPagar}</span>` : ''}</button>`).join('');
   const subAjustes = [['equipe', '👥 Equipe e folgas'], ['bonus', '⭐ Dar/tirar estrelas'], ['baixa', '✅ Baixa manual'], ['relampago', '⚡ Relâmpago'], ['entregadores', '🛵 Entregadores']];
-  const corpo = area === 'pagar' ? tabAPagar() + `<details class="es-mais"><summary>📒 Histórico de pagamentos</summary><div>${tabFinanceiro()}</div></details>`
-    : area === 'ranking' ? tabRanking() + tabRanking(true) + `<details class="es-mais"><summary>📈 Ciclos anteriores</summary><div>${tabHistorico()}</div></details>`
+  const corpo = area === 'pagar' ? tabAPagar() + `<details class="es-mais" ${st.abHistPag ? 'open' : ''} ontoggle="esLembrarAberto('abHistPag',this.open)"><summary>📒 Histórico de pagamentos</summary><div>${tabFinanceiro()}</div></details>`
+    : area === 'ranking' ? tabRanking() + tabRanking(true) + `<details class="es-mais" ${st.abCiclos ? 'open' : ''} ontoggle="esLembrarAberto('abCiclos',this.open)"><summary>📈 Ciclos anteriores</summary><div>${tabHistorico()}</div></details>`
     : area === 'ajustes' ? `<div class="es-tabs">${subAjustes.map(([k, l]) => `<button type="button" class="${st.tab === k ? 'on' : ''}" onclick="esTab('${k}')">${l}</button>`).join('')}</div>`
       + (st.tab === 'entregadores' ? tabEntregadores() : st.tab === 'baixa' ? tabBaixa() : st.tab === 'bonus' ? tabBonus() : st.tab === 'relampago' ? tabRelampago() : tabEquipe())
     // Sugestões de melhoria saíram daqui (Marcia 25/nov: pesava a tela) — ela pede o relatório direto.
@@ -261,7 +265,7 @@ function tabSemanas() {
       <div class="es-bar"><div style="width:${Math.min(100, tot / nv.teto * 100)}%;background:${cor};"></div></div>
       ${ms.length ? ms.map(({ m, i }) => `<div class="es-mis">
         <div class="es-ic">${esc(m.icon || '🎯')}</div>
-        <div class="es-tx"><div class="es-nm">${esc(m.nome)}</div><div class="es-sb">${m.compartilhada ? '<strong style="color:#0E7490;">👥 compartilhada</strong> · ' : ''}${tipoTxt(m)} · ${m.estrelas} ⭐ por vez · ${esc(alvoTxt(m))}</div>${inputsQtd(m, i)}</div>
+        <div class="es-tx"><div class="es-nm">${esc(m.nome)}</div><div class="es-sb">${m.compartilhada ? '<strong style="color:#0E7490;">👥 compartilhada</strong> · ' : ''}${tipoTxt(m)} · ${m.estrelas} ⭐ por vez · ${esc(alvoTxt(m))}</div>${(() => { const aj = ajustesDoSetor(st.setor)[String(m.id).replace(/_\d+$/, '')]; return aj && Number(aj.alvo) !== Number(m.alvo) ? _ajBadge(aj) + ` <button class="es-btn ${aj.acao === 'aumentar' ? 'g' : 'r'}" style="padding:2px 7px;" onclick="esAplicarAjuste(${i})">aplicar</button>` : ''; })()}${inputsQtd(m, i)}</div>
         <div class="es-st">${maxM(m)} ⭐</div>
         <div style="display:flex;gap:4px;flex-wrap:wrap;justify-content:flex-end;">
           <button class="es-btn" onclick="esEditar(${i})">✏️</button><button class="es-btn r" onclick="esRemover(${i})">✕</button></div>
@@ -281,7 +285,7 @@ function tabSemanas() {
       <button class="es-btn" onclick="esSemana(-7)">‹ anterior</button>
       <div class="es-wk">📅 ${rotuloSemana(wk)}${wk === _data.semanaAtual ? ' <span style="font-size:11px;color:#059669;">(esta semana)</span>' : ''}</div>
       <button class="es-btn" onclick="esSemana(7)">próxima ›</button>
-      <input type="date" class="fi" style="max-width:160px;" value="${wk}" onchange="esIrPara(this.value)" title="Escolha qualquer dia — a semana começa na segunda"/>
+      <input type="date" class="fi" style="max-width:160px;" value="${wk}" onchange="esIrPara(this.value)" title="Escolha qualquer dia — a semana vai de sábado a sexta"/>
     </div>
     ${proximas.length ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:10px;font-size:11px;color:var(--muted);align-items:center;">Semanas configuradas:
       ${proximas.map(w => `<span class="es-chip ${w === wk ? 'on' : ''}" onclick="esIrPara('${w}')">${rotuloSemana(w)}</span>`).join('')}</div>` : ''}
@@ -315,15 +319,48 @@ function tabSemanas() {
   </div>`;
 }
 
+// 📈📉 Ajuste pela semana anterior (Marcia 02/dez): se a missão foi fácil para a
+// maioria do setor, sugere subir o alvo; se foi difícil, baixar. Vem de
+// /campanha/sugestoes-alvos (a mesma análise do histórico).
+let _sugAjCarregando = false;
+function ajustesDoSetor(setor) {
+  if (!_sug && !_sugAjCarregando) {
+    _sugAjCarregando = true;
+    GET('/campanha/sugestoes-alvos').then(s => { _sug = s; }).catch(() => { _sug = { pessoas: [] }; }).finally(() => { _sugAjCarregando = false; _render(); });
+  }
+  const out = {};
+  for (const p of (_sug?.pessoas || []).filter(p => p.setor === setor)) for (const it of p.itens || []) {
+    const id = String(it.missaoId).replace(/_\d+$/, '');
+    (out[id] = out[id] || []).push(it);
+  }
+  const res = {};
+  for (const [id, its] of Object.entries(out)) {
+    const up = its.filter(i => i.acao === 'aumentar'), down = its.filter(i => i.acao === 'diminuir');
+    const med = (l) => { const v = l.map(i => Number(i.novoAlvo)).sort((a, b) => a - b); return v[Math.floor((v.length - 1) / 2)]; };
+    if (up.length > its.length / 2) res[id] = { acao: 'aumentar', alvo: med(up), de: its[0].alvoAtual, n: up.length, total: its.length };
+    else if (down.length > its.length / 2) res[id] = { acao: 'diminuir', alvo: med(down), de: its[0].alvoAtual, n: down.length, total: its.length };
+  }
+  return res;
+}
+const _ajBadge = (aj) => !aj ? '' : `<span style="display:inline-block;margin-top:3px;font-size:10.5px;font-weight:800;padding:2px 7px;border-radius:999px;${aj.acao === 'aumentar' ? 'background:#DCFCE7;color:#166534;' : 'background:#FEE2E2;color:#991B1B;'}">${aj.acao === 'aumentar' ? '📈 semana passada foi fácil' : '📉 semana passada foi difícil'} (${aj.n}/${aj.total}) → alvo ${aj.alvo}</span>`;
+window.esAplicarAjuste = (i) => {
+  const lista = setoresDaSemana(st.semana)[st.setor]; const m = lista?.[i]; if (!m) return;
+  const aj = ajustesDoSetor(st.setor)[String(m.id).replace(/_\d+$/, '')]; if (!aj) return;
+  const antigo = m.alvo; m.alvo = aj.alvo;
+  if (m.metrica === 'vendaAcima') { /* alvo = nº de vendas */ }
+  m.nome = trocaNoNome(m.nome, antigo, aj.alvo);
+  _dirty = true; toast(`Alvo ajustado para ${aj.alvo} — lembre de salvar a semana.`); _render();
+};
 function caixaSugestoes() {
   const setor = st.setor;
+  const _aj = ajustesDoSetor(setor);
   const base = _data.sugestoes?.[setor] || [];
   const minhas = _data.config?.sugestoesCustom?.[setor] || [];
   const usados = new Set((setoresDaSemana(st.semana)[setor] || []).map(m => String(m.id).replace(/_\d+$/, '')));
   const linha = (m, origem, idx) => `<div class="es-sug">
     <div style="font-size:18px;">${esc(m.icon || '🎯')}</div>
     <div style="flex:1;min-width:0;"><div style="font-size:12.5px;font-weight:700;">${esc(m.nome)}</div>
-      <div style="font-size:10.5px;color:var(--muted);">${_data.niveis[m.nivel]?.icon || ''} ${_data.niveis[m.nivel]?.label || ''} · ${tipoTxt(m)} · ${m.estrelas} ⭐ · ${esc(alvoTxt(m))}</div></div>
+      <div style="font-size:10.5px;color:var(--muted);">${_data.niveis[m.nivel]?.icon || ''} ${_data.niveis[m.nivel]?.label || ''} · ${tipoTxt(m)} · ${m.estrelas} ⭐ · ${esc(alvoTxt(m))}</div>${_ajBadge(_aj[String(m.id).replace(/_\d+$/, '')])}</div>
     <div style="display:flex;flex-direction:column;gap:4px;">
       <button class="es-btn g" onclick="esUsarSugestao('${origem}',${idx})">${usados.has(m.id) ? '+ de novo' : '+ usar'}</button>
       ${origem === 'minha' ? `<button class="es-btn r" onclick="esApagarSugestao(${idx})">✕</button>` : ''}
@@ -664,7 +701,7 @@ function tabBonus() {
   const log = [...(cfg.penalidadesLog || [])].reverse().slice(0, 30);
   return `<div class="es-cols" style="grid-template-columns:repeat(auto-fit,minmax(280px,1fr));">
     <div class="card"><div style="font-weight:800;font-size:14px;">💰 Faixas de bônus da semana</div>
-      <div style="font-size:11px;color:var(--muted);margin:2px 0 10px;">No fim da semana (domingo), o total de estrelas cai na maior faixa atingida. Máximo possível: ${_data.tetoSemana} ⭐.</div>
+      <div style="font-size:11px;color:var(--muted);margin:2px 0 10px;">No fim da semana (sexta-feira, dia do pagamento), o total de estrelas cai na maior faixa atingida. Máximo possível: ${_data.tetoSemana} ⭐.</div>
       <div id="es-faixas">${faixas.map(f => faixaLinha(f)).join('')}</div>
       <button class="es-btn g" style="margin-top:6px;" onclick="esAddFaixa()">+ faixa</button>
     </div>
@@ -674,7 +711,8 @@ function tabBonus() {
     </div>
   </div>
   <button class="btn btn-primary" onclick="esSalvarBonus()">💾 Salvar bônus e penalidades</button>
-  <div style="margin:4px 0 10px;"><button class="btn btn-ghost" onclick="esVerErroEntregador()">🛵 Erro do entregador</button></div>
+  ${cancelarMissaoCard(pessoas)}
+  <div style="margin:4px 0 10px;"><button class="btn btn-ghost" onclick="esVerErroEntregador()">🛵 Erro do entregador (desconta estrelas)</button></div>
   <div id="es-erro-ent" style="display:${st.erroEnt ? 'block' : 'none'};">${ocorrenciaEntregadorCard()}</div>
   <div class="card"><div style="font-weight:800;font-size:14px;">⭐ Dar ou tirar estrelas</div>
     <div style="font-size:11px;color:var(--muted);margin:2px 0 0;">Estrela extra por proatividade, ou desconto por falta, advertência, atraso… na quantidade que você escolher. O atraso pelo ponto já desconta sozinho (veja abaixo).</div>
@@ -683,6 +721,45 @@ function tabBonus() {
   </div>
   ${atrasosAutoCard()}`;
 }
+// ✖️ Marcar missão como NÃO concluída (Marcia 02/dez): em vez de lançar erro
+// que tira estrelas, a missão daquele dia simplesmente não conta.
+function cancelarMissaoCard(pessoas) {
+  const cfg = _data.config || {}; const eq = cfg.equipe || {};
+  const wk = _data.semanaAtual; const set = setoresDaSemana(wk);
+  const porPessoa = Object.fromEntries(pessoas.map(p => [p.id, (set[eq[p.id]?.setor] || []).map(m => ({ id: m.id, nome: m.nome, tipo: m.tipo }))]));
+  const ops = (id) => (porPessoa[id] || []).map(m => `<option value="${esc(m.id)}" data-tipo="${esc(m.tipo || '')}">${esc(m.nome)}</option>`).join('');
+  const lista = [...(cfg.missoesCanceladas || [])].reverse().slice(0, 20);
+  return `<div class="card" style="border:1.5px solid #FCA5A5;"><div style="font-weight:800;font-size:14px;">✖️ Marcar missão como não concluída</div>
+    <div style="font-size:11px;color:var(--muted);margin:2px 0 8px;">A missão escolhida deixa de contar naquele dia (ou na semana, se for missão semanal) — as outras estrelas dela não mudam. Use em vez de lançar erro quando a missão não deveria ter contado.</div>
+    <div class="es-form">
+      <label>Pessoa<select class="fi" id="mc-colab" onchange="esMcPessoa(this.value)">${pessoas.map(c => `<option value="${c.id}" data-nome="${esc(c.nome)}">${esc(c.nome)}</option>`).join('')}</select></label>
+      <label>Dia<input class="fi" type="date" id="mc-dia" value="${hojeISO()}"/></label>
+      <label class="full">Missão<select class="fi" id="mc-missao">${ops(pessoas[0]?.id)}</select></label>
+      <label class="full">Motivo<input class="fi" id="mc-motivo" placeholder="Ex.: pedido entregue fora do prazo por erro do entregador"/></label>
+    </div>
+    <button class="es-btn r" style="margin-top:8px;padding:8px 12px;" onclick="esMcSalvar()">✖️ Não conta esta missão</button>
+    <script type="application/json" id="mc-dados">${JSON.stringify(porPessoa).replace(/</g, '\\u003c')}</script>
+    ${lista.length ? `<table class="es-tab" style="margin-top:10px;"><tbody>${lista.map(c => `<tr><td>${br(c.dia || c.weekKey)}</td><td style="font-weight:700;">${esc(c.colabNome)}</td><td>${esc(c.missaoNome || c.missaoId)}${c.motivo ? `<div style="font-size:10.5px;color:var(--muted);">${esc(c.motivo)}</div>` : ''}</td><td style="text-align:right;"><button class="es-btn" title="Voltar a contar" onclick="esMcDesfazer('${c.id}')">desfazer</button></td></tr>`).join('')}</tbody></table>` : ''}
+  </div>`;
+}
+window.esMcPessoa = (id) => {
+  try { const d = JSON.parse(document.getElementById('mc-dados').textContent || '{}'); const sel = document.getElementById('mc-missao');
+    sel.innerHTML = (d[id] || []).map(m => `<option value="${esc(m.id)}" data-tipo="${esc(m.tipo || '')}">${esc(m.nome)}</option>`).join(''); } catch (_) {}
+};
+window.esMcSalvar = async () => {
+  const cs = document.getElementById('mc-colab'), ms = document.getElementById('mc-missao');
+  const colabId = cs?.value, missaoId = ms?.value, dia = document.getElementById('mc-dia')?.value;
+  if (!colabId || !missaoId || !dia) return toast('Escolha pessoa, missão e dia', true);
+  const semanal = ms.selectedOptions?.[0]?.dataset.tipo === 'semana';
+  const body = { colabId, colabNome: cs.selectedOptions?.[0]?.dataset.nome || '', missaoId, missaoNome: ms.selectedOptions?.[0]?.textContent || '', dia, ...(semanal ? { weekKey: semanaDoDia(dia) } : {}), motivo: document.getElementById('mc-motivo')?.value || '' };
+  try { const r = await POST('/campanha/missao-cancelar', body); if (r?.config) _data.config = r.config; toast('✖️ Missão marcada como não concluída'); _render(); }
+  catch (e) { toast('❌ ' + (e.message || 'Erro'), true); }
+};
+window.esMcDesfazer = async (id) => {
+  try { const r = await DELETE('/campanha/missao-cancelar/' + id); if (r?.config) _data.config = r.config; toast('Missão volta a contar'); _render(); }
+  catch (e) { toast('❌ ' + (e.message || 'Erro'), true); }
+};
+
 // Formulário de ajuste (aba Bônus e aba Acompanhamento). pessoas = [{id, nome}]; fixo = id já escolhido.
 export const AJ_TIPOS = { extra: '⭐ Estrela extra (proatividade…)', falta: 'Falta', advertencia: 'Advertência', atraso: 'Atraso', outro: 'Outro desconto', zerar: '🛑 Zerar a semana (advertência / falta injustificada)' };
 export function ajusteForm(pessoas, pen = {}, fixo = '') {
@@ -1378,7 +1455,7 @@ window.esRecarregar = () => { _data = null; _ranking = null; carregar().then(_re
 window.esTab = (t) => { st.tab = t; _render(); };
 window.esSetor = (s) => { st.setor = s; _render(); };
 window.esSemana = (n) => { st.semana = somar(st.semana, n); _render(); };
-window.esIrPara = (d) => { if (d) { st.semana = segundaDe(d); _render(); } };
+window.esIrPara = (d) => { if (d) { st.semana = semanaDoDia(d); _render(); } };
 window.esAtivar = async () => {
   const novo = !(_data?.config?.ativa === true);
   if (novo && !_data.config?.semanas?.[_data.semanaAtual]) { if (!confirm('A semana atual ainda não tem missões salvas. Ativar mesmo assim?')) return; }
@@ -1407,6 +1484,8 @@ window.esUsarSugestao = (origem, i) => {
   const src = origem === 'minha' ? _data.config?.sugestoesCustom?.[st.setor]?.[i] : _data.sugestoes?.[st.setor]?.[i];
   if (!src) return;
   const { semana, ...m } = src;
+  const aj = ajustesDoSetor(st.setor)[String(m.id).replace(/_\d+$/, '')];
+  if (aj && m.metrica !== 'manual') { const ant = m.alvo; m.alvo = aj.alvo; m.nome = trocaNoNome(m.nome, ant, aj.alvo); }
   st.editor = { idx: null, mis: { ...m } }; _render();
 };
 window.esApagarSugestao = async (i) => {
@@ -1455,16 +1534,25 @@ window.esConfirmarEditor = async () => {
   }
   _render();
 };
+let _salvando = false;
 window.esSalvarSemana = async () => {
-  const wk = st.semana; const setores = setoresDaSemana(wk);
+  if (_salvando) return;
+  const wk = st.semana; const setores = JSON.parse(JSON.stringify(setoresDaSemana(wk)));
+  _salvando = true;
+  const btn = document.querySelector('[onclick="esSalvarSemana()"]'); if (btn) { btn.disabled = true; btn.textContent = '⏳ Salvando…'; }
   try {
     const r = await PUT('/campanha/semana/' + wk, { setores });
     const avisos = Object.entries(r.conferencia || {}).flatMap(([k, c]) => (c.avisos || []).map(a => `${_data.setores[k].label}: ${a}`));
+    // Já vale na tela, sem recarregar a página (Marcia 02/dez).
+    _data.config = _data.config || {}; _data.config.semanas = { ...(_data.config.semanas || {}), [wk]: { ...(_data.config.semanas?.[wk] || {}), setores } };
     delete _draft[wk]; _dirty = false;
-    toast(avisos.length ? '💾 Salvo, mas atenção: ' + avisos.join(' · ') : `💾 Semana ${rotuloSemana(wk)} salva!`, !!avisos.length);
-    await recarregar();
-  } catch (e) { toast('❌ ' + (e.message || 'Erro ao salvar'), true); }
+    toast(avisos.length ? '💾 Salvo, mas atenção: ' + avisos.join(' · ') : `✅ Missões da semana ${rotuloSemana(wk)} salvas — já valem para a equipe!`, !!avisos.length);
+    _salvando = false; _render();
+    // Confirma com o servidor em segundo plano (só a config — rápido).
+    GET('/campanha/config').then(c => { if (c) { _data = c; if (!_dirty) _render(); } }).catch(() => {});
+  } catch (e) { _salvando = false; toast('❌ ' + (e.message || 'Erro ao salvar'), true); _render(); }
 };
+window.esLembrarAberto = (k, v) => { st[k] = !!v; };
 window.esApagarSemana = async () => {
   if (!confirm(`Apagar as missões da semana ${rotuloSemana(st.semana)}?`)) return;
   try { await DELETE('/campanha/semana/' + st.semana); delete _draft[st.semana]; _dirty = false; await recarregar(); toast('Semana apagada.'); } catch (e) { toast('❌ ' + e.message, true); }
