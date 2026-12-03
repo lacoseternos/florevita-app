@@ -4186,6 +4186,14 @@ function bindPageActions(){
       };
     });
     // Botoes de acao em massa
+    // Ações em massa RÁPIDAS (Marcia 02/dez): a tela muda na hora e os pedidos ao
+    // servidor vão em paralelo (8 por vez) — antes era um produto de cada vez.
+    const _emLotes = async (ids, fn, n = 8) => {
+      let i = 0, ok = 0; const falhas = [];
+      const worker = async () => { while (i < ids.length) { const id = ids[i++]; try { await fn(id); ok++; } catch (_) { falhas.push(id); } } };
+      await Promise.all(Array.from({ length: Math.min(n, ids.length) }, worker));
+      return { ok, falhas };
+    };
     document.querySelectorAll('[data-bulk]').forEach(btn => {
       btn.onclick = async () => {
         const action = btn.dataset.bulk;
@@ -4198,9 +4206,8 @@ function bindPageActions(){
           const conf = prompt('Para confirmar, digite EXCLUIR:');
           if (conf !== 'EXCLUIR') return toast('Cancelado', true);
           let ok = 0, arq = 0;
-          for (const id of ids) {
-            try { const r = await DELETE('/products/' + id); if (r?.arquivado) arq++; else ok++; } catch(_) {}
-          }
+          toast(`⏳ Excluindo ${ids.length} produto(s)…`);
+          await _emLotes(ids, async (id) => { const r = await DELETE('/products/' + id); if (r?.arquivado) arq++; else ok++; });
           S._prodSelected.clear();
           await GET('/products').then(p => { if(Array.isArray(p)) S.products = p; }).catch(()=>{});
           toast(`✅ ${ok} produto(s) excluído(s)` + (arq ? ` · 📁 ${arq} arquivado(s) por estarem em pedidos` : ''));
@@ -4213,17 +4220,10 @@ function bindPageActions(){
           if (v === null) return;
           const n = parseInt(v);
           if (isNaN(n) || n < 0) return toast('❌ Valor inválido', true);
-          let ok = 0;
-          for (const id of ids) {
-            try {
-              await PUT('/products/' + id, { estoque: n, stock: n });
-              const p = S.products.find(x => x._id === id);
-              if (p) { p.estoque = n; p.stock = n; }
-              ok++;
-            } catch(_){}
-          }
-          toast(`✅ Estoque definido em ${ok} produto(s)`);
+          for (const id of ids) { const p = S.products.find(x => x._id === id); if (p) { p.estoque = n; p.stock = n; } }
           render();
+          const { ok, falhas } = await _emLotes(ids, (id) => PUT('/products/' + id, { estoque: n, stock: n }));
+          toast(falhas.length ? `⚠️ Estoque definido em ${ok}; ${falhas.length} falharam — tente de novo` : `✅ Estoque definido em ${ok} produto(s)`, !!falhas.length);
           return;
         }
 
@@ -4236,19 +4236,18 @@ function bindPageActions(){
         }[action];
         if (!updates) return;
 
-        let ok = 0;
-        for (const id of ids) {
-          try {
-            await PUT('/products/' + id, updates);
-            const p = S.products.find(x => x._id === id);
-            if (p) Object.assign(p, updates);
-            ok++;
-          } catch(_){}
-        }
+        // Muda na tela NA HORA; se algum falhar no servidor, volta como estava.
+        const antes = {};
+        for (const id of ids) { const p = S.products.find(x => x._id === id); if (p) { antes[id] = Object.fromEntries(Object.keys(updates).map(k => [k, p[k]])); Object.assign(p, updates); } }
         S._prodSelected.clear();
         const labels = { ativar:'ativados no site', desativar:'desativados', destacar:'destacados', undestacar:'sem destaque' };
-        toast(`✅ ${ok} produto(s) ${labels[action]}`);
+        toast(`⏳ ${ids.length} produto(s) ${labels[action]}…`);
         render();
+        const { ok, falhas } = await _emLotes(ids, (id) => PUT('/products/' + id, updates));
+        for (const id of falhas) { const p = S.products.find(x => x._id === id); if (p && antes[id]) Object.assign(p, antes[id]); }
+        try { saveCachedData(); } catch (_) {}
+        toast(falhas.length ? `⚠️ ${ok} ${labels[action]}; ${falhas.length} não salvaram — tente de novo` : `✅ ${ok} produto(s) ${labels[action]}`, !!falhas.length);
+        if (falhas.length) render();
       };
     });
 

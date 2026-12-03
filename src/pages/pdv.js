@@ -132,58 +132,65 @@ window.pdvFFAddChoco = (id) => {
   import('../main.js').then(m => m.render()).catch(() => {});
 };
 
-export function temRascunhoPDV() {
-  try { return !!localStorage.getItem(_RASCUNHO_KEY); } catch (_) { return false; }
-}
-
-function _rascunhoResumo() {
+// Até 2 rascunhos (Marcia 02/dez): salvar limpa o PDV e o rascunho vira uma
+// abinha no canto de baixo; clicar troca de lugar com o que está na tela.
+const _RASCUNHOS_KEY = 'fv_pdv_rascunhos';
+const _MAX_RASC = 2;
+function _lerRascunhos() {
   try {
-    const r = JSON.parse(localStorage.getItem(_RASCUNHO_KEY) || 'null');
-    if (!r) return '';
-    const qtd = Array.isArray(r.cart) ? r.cart.reduce((s, i) => s + (Number(i.qty) || 0), 0) : 0;
-    const quem = r.clientName || r.recipient || 'sem cliente';
-    return `${qtd} ${qtd === 1 ? 'item' : 'itens'} · ${quem}`;
-  } catch (_) { return ''; }
+    let l = JSON.parse(localStorage.getItem(_RASCUNHOS_KEY) || '[]');
+    if (!Array.isArray(l)) l = [];
+    const velho = localStorage.getItem(_RASCUNHO_KEY); // formato antigo (1 só)
+    if (velho) { try { const v = JSON.parse(velho); if (v) l.push({ ...v, _id: 'r' + Date.now().toString(36) }); } catch (_) {} localStorage.removeItem(_RASCUNHO_KEY); localStorage.setItem(_RASCUNHOS_KEY, JSON.stringify(l.slice(0, _MAX_RASC))); }
+    return l.slice(0, _MAX_RASC);
+  } catch (_) { return []; }
 }
+function _gravarRascunhos(l) { try { localStorage.setItem(_RASCUNHOS_KEY, JSON.stringify(l.slice(0, _MAX_RASC))); } catch (_) { toast('Não consegui salvar o rascunho (armazenamento cheio?).', true); } }
+const _pdvTemConteudo = () => !!((PDV.cart || []).length || PDV.clientName || PDV.recipient || PDV.clientPhone);
+function _snapPDV() { const snap = {}; Object.keys(PDV).forEach(k => { if (!_RASCUNHO_SKIP.has(k)) snap[k] = PDV[k]; }); snap._savedAt = new Date().toISOString(); snap._id = 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5); return JSON.parse(JSON.stringify(snap)); }
+function _resumoDe(r) {
+  const qtd = Array.isArray(r.cart) ? r.cart.reduce((s, i) => s + (Number(i.qty) || 0), 0) : 0;
+  return { quem: String(r.clientName || r.recipient || 'sem cliente').split(' ').slice(0, 2).join(' '), qtd };
+}
+const _rerender = () => import('../main.js').then(m => m.render && m.render()).catch(() => {});
+export function temRascunhoPDV() { return _lerRascunhos().length > 0; }
+export function abasRascunhoHTML() {
+  const l = _lerRascunhos();
+  if (!l.length) return '';
+  return `<div class="pdv-rasc-abas">${l.map(r => { const x = _resumoDe(r); return `<div class="pdv-rasc-aba" onclick="abrirRascunhoPDV('${r._id}')" title="Abrir este rascunho (o pedido da tela vira rascunho no lugar dele)">
+      <span>📝 ${esc(x.quem)} · ${x.qtd} ${x.qtd === 1 ? 'item' : 'itens'}</span>
+      <button type="button" onclick="event.stopPropagation();descartarRascunhoPDV('${r._id}')" title="Descartar">✕</button></div>`; }).join('')}</div>`;
+}
+window.abrirRascunhoPDV = (id) => {
+  const l = _lerRascunhos(); const i = l.findIndex(r => r._id === id); if (i < 0) return;
+  const snap = l[i];
+  // Troca de lugar: o pedido da tela vira rascunho (se tiver algo), o rascunho vem pra tela.
+  if (_pdvTemConteudo()) l[i] = _snapPDV(); else l.splice(i, 1);
+  _gravarRascunhos(l);
+  resetPDV();
+  Object.keys(snap).forEach(k => { if (k !== '_savedAt' && k !== '_id' && !_RASCUNHO_SKIP.has(k)) PDV[k] = snap[k]; });
+  PDV._ficha = 1;
+  toast('📋 Rascunho aberto.');
+  _rerender();
+};
 
 export function salvarRascunhoPDV() {
-  try {
-    if (!(PDV.cart || []).length && !PDV.clientName && !PDV.recipient) {
-      toast('Nada pra salvar — o PDV está vazio.', true);
-      return;
-    }
-    const snap = {};
-    Object.keys(PDV).forEach(k => { if (!_RASCUNHO_SKIP.has(k)) snap[k] = PDV[k]; });
-    snap._savedAt = new Date().toISOString();
-    localStorage.setItem(_RASCUNHO_KEY, JSON.stringify(snap));
-    toast('💾 Rascunho salvo! Pode lançar outro pedido — depois é só carregar.');
-    import('../main.js').then(m => m.render && m.render()).catch(() => {});
-  } catch (e) {
-    toast('Não consegui salvar o rascunho (armazenamento cheio?).', true);
-  }
+  if (!_pdvTemConteudo()) { toast('Nada pra salvar — o PDV está vazio.', true); return; }
+  const l = _lerRascunhos();
+  if (l.length >= _MAX_RASC) { toast('Já tem 2 rascunhos salvos — finalize ou descarte um (abinhas lá embaixo).', true); return; }
+  l.push(_snapPDV()); _gravarRascunhos(l);
+  resetPDV(); PDV._ficha = 1;
+  toast('💾 Rascunho salvo lá embaixo — o PDV está livre pro próximo pedido.');
+  _rerender();
 }
-
-export function carregarRascunhoPDV() {
-  try {
-    const snap = JSON.parse(localStorage.getItem(_RASCUNHO_KEY) || 'null');
-    if (!snap) { toast('Nenhum rascunho salvo.', true); return; }
-    // Se já tem coisa no PDV, confirma a troca (não perder o atual sem querer).
-    if ((PDV.cart || []).length || PDV.clientName || PDV.recipient) {
-      if (!confirm('Carregar o rascunho vai substituir o pedido que está na tela agora. Continuar?')) return;
-    }
-    resetPDV();
-    Object.keys(snap).forEach(k => { if (k !== '_savedAt' && !_RASCUNHO_SKIP.has(k)) PDV[k] = snap[k]; });
-    toast('📋 Rascunho carregado no PDV.');
-    import('../main.js').then(m => m.render && m.render()).catch(() => {});
-  } catch (e) {
-    toast('Não consegui carregar o rascunho.', true);
-  }
-}
-
-export function descartarRascunhoPDV() {
-  try { localStorage.removeItem(_RASCUNHO_KEY); } catch (_) {}
+export function carregarRascunhoPDV() { const l = _lerRascunhos(); if (l.length) window.abrirRascunhoPDV(l[l.length - 1]._id); else toast('Nenhum rascunho salvo.', true); }
+export function descartarRascunhoPDV(id) {
+  const l = _lerRascunhos(); const r = id ? l.find(x => x._id === id) : l[l.length - 1]; if (!r) return;
+  const x = _resumoDe(r);
+  if (!confirm(`Descartar o rascunho de ${x.quem} (${x.qtd} ${x.qtd === 1 ? 'item' : 'itens'})?`)) return;
+  _gravarRascunhos(l.filter(y => y._id !== r._id));
   toast('Rascunho descartado.');
-  import('../main.js').then(m => m.render && m.render()).catch(() => {});
+  _rerender();
 }
 
 // ── MODO RÁPIDO BALCÃO (Marcia out/2026) ─────────────────────
@@ -1546,11 +1553,26 @@ export function renderPDV(){
     </div>`;
   }
 
-  return `<div class="pdv-grid">
+  // 🗂️ Lançamento em FICHAS (Marcia 02/dez): uma parte por vez, na ordem do
+  // formulário — dá pra pular direto clicando no passo, ou ver tudo de uma vez.
+  let _fichasOn = true; try { _fichasOn = localStorage.getItem('fv_pdv_fichas') !== '0'; } catch (_) {}
+  const _f = Math.min(5, Math.max(1, Number(PDV._ficha) || 1));
+  const _FICHAS = [[1, '👤 Cliente'], [2, '📅 Entrega'], [3, '🛒 Produtos'], [4, '💐 Destinatário e cartão'], [5, '💳 Pagamento']];
+  const _fichasBar = `<div class="pdv-fichas-bar">
+    ${_fichasOn ? _FICHAS.map(([n, l]) => `<button type="button" class="pdv-fpasso ${n === _f ? 'on' : n < _f ? 'feito' : ''}" data-fpasso="${n}" onclick="pdvFicha(${n})"><b>${n}</b> ${l}</button>`).join('') : '<span style="font-size:12px;color:var(--muted);">Tudo numa tela só.</span>'}
+    <button type="button" class="pdv-fmodo" onclick="pdvModoFichas(${_fichasOn ? 0 : 1})">${_fichasOn ? '📄 Ver tudo' : '🗂️ Lançar em fichas'}</button>
+  </div>`;
+  const _fichasNav = _fichasOn ? `<div class="pdv-fichas-nav">
+    <button type="button" class="btn btn-ghost" data-fprev onclick="pdvFicha(Number(document.querySelector('.pdv-grid').dataset.f)-1)" ${_f === 1 ? 'style="visibility:hidden"' : ''}>← Voltar</button>
+    <button type="button" class="btn btn-primary" data-fnext onclick="pdvFicha(Number(document.querySelector('.pdv-grid').dataset.f)+1)" ${_f === 5 ? 'style="visibility:hidden"' : ''}>Próximo: <span data-fnext-l>${(_FICHAS[_f] || [])[1] || ''}</span> →</button>
+  </div>` : '';
+
+  return `${_fichasBar}<div class="pdv-grid${_fichasOn ? ' fichas' : ''}" data-f="${_f}">
 <!-- COLUNA ESQUERDA: Cliente + Carrinho -->
-<div>
-  ${clienteCardHTML}
-  ${carrinhoHTML}
+<div class="pdv-col-esq">
+  <div data-ficha="1">${clienteCardHTML}</div>
+  <div data-ficha="3">${carrinhoHTML}</div>
+  <div data-ficha="1">
   <div style="margin-top:12px;background:#ECFDF5;border:1.5px dashed #10B981;border-radius:10px;padding:12px 14px;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
     <div style="font-size:12px;color:#065F46;font-weight:600;line-height:1.3;">⚡ Venda de balcão sem cadastro de cliente?</div>
     <button type="button" onclick="togglePdvQuickBalcao(true)" style="background:#059669;border:none;color:#fff;border-radius:8px;padding:8px 14px;font-size:12px;font-weight:800;cursor:pointer;white-space:nowrap;">Modo Rápido Balcão</button>
@@ -1559,13 +1581,15 @@ export function renderPDV(){
     <div style="font-size:12px;color:#111827;font-weight:600;line-height:1.3;">🚗 Cliente vai mandar Uber buscar na loja?</div>
     <button type="button" onclick="togglePdvQuickUber(true)" style="background:#111827;border:none;color:#fff;border-radius:8px;padding:8px 14px;font-size:12px;font-weight:800;cursor:pointer;white-space:nowrap;">Retirada Uber</button>
   </div>
+  </div>
 </div>
 
 <!-- COLUNA DIREITA: Pedido (destinatário, entrega, pagamento) -->
-<div>
+<div class="pdv-col-dir">
 <div class="card">
   <div class="card-title">\uD83D\uDCDD Detalhes do Pedido</div>
 
+<div data-ficha="4">
   <!-- DESTINAT\u00C1RIO E CART\u00C3O -->
   <div class="fg"><label class="fl">Destinat\u00E1rio <span style="color:var(--red,#DC2626)">*</span></label><input class="fi" id="pdv-recipient" placeholder="Nome de quem vai receber" value="${PDV.recipient}" required/></div>
   <div class="fg"><label class="fl">WhatsApp / Telefone do destinat\u00E1rio <span style="color:var(--red,#DC2626)">*</span></label><input class="fi" id="pdv-recip-phone" type="tel" placeholder="(92) 9xxxx-xxxx" value="${PDV.recipientPhone||''}" required/></div>
@@ -1602,7 +1626,8 @@ export function renderPDV(){
     <button type="button" id="pdv-cx-add" class="btn btn-ghost btn-sm" style="border:1px dashed #F59E0B;color:#B45309;font-weight:700;font-size:12px;">\u2795 Cart\u00E3o extra</button>
   </div>
 
-  <hr/>
+</div><div data-ficha="2">
+  <hr class="pdv-hr-f"/>
   <!-- DATA E TURNO -->
   <div style="font-size:12px;font-weight:600;margin-bottom:8px;color:var(--ink)">\uD83D\uDCC5 Data e Entrega</div>
   <div class="fr2">
@@ -1749,7 +1774,8 @@ export function renderPDV(){
   </div>`:''}
   `:''}
 
-  <hr/>
+</div><div data-ficha="5">
+  <hr class="pdv-hr-f"/>
   <!-- OP\u00C7\u00D5ES -->
   <div style="font-size:12px;font-weight:600;margin-bottom:8px;color:var(--ink)">\u2699\uFE0F Op\u00E7\u00F5es</div>
   <div style="display:flex;flex-direction:column;gap:8px;margin-bottom:12px;">
@@ -1975,16 +2001,47 @@ export function renderPDV(){
   <!-- RASCUNHO (Marcia out/2026): salva 1 pedido pr\u00e9-preenchido pra lan\u00e7ar outro -->
   <div style="display:flex;gap:6px;margin-top:8px;flex-wrap:wrap;">
     <button type="button" class="btn btn-ghost" onclick="salvarRascunhoPDV()" style="flex:1;min-width:130px;justify-content:center;padding:9px;font-size:12px;border:1.5px dashed var(--rose-l,#f5c2d4);">\ud83d\udcbe Salvar rascunho</button>
-    ${temRascunhoPDV() ? `<button type="button" class="btn btn-ghost" onclick="carregarRascunhoPDV()" style="flex:1;min-width:130px;justify-content:center;padding:9px;font-size:12px;border:1.5px solid var(--rose,#b83260);color:var(--rose,#b83260);font-weight:700;">\ud83d\udccb Carregar rascunho</button>` : ''}
   </div>
-  ${temRascunhoPDV() ? `<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:5px;font-size:10.5px;color:var(--muted);">
-    <span>\ud83d\udcdd Rascunho salvo: ${esc(_rascunhoResumo())}</span>
-    <button type="button" onclick="descartarRascunhoPDV()" style="background:none;border:none;color:#B91C1C;font-size:10.5px;font-weight:700;cursor:pointer;text-decoration:underline;">descartar</button>
-  </div>` : ''}
+  <div style="font-size:10.5px;color:var(--muted);margin-top:4px;">Salvar rascunho limpa a tela; o rascunho fica numa abinha lá embaixo (até 2).</div>
 </div>
 </div>
-</div>`;
+</div>
+</div>${_fichasNav}${abasRascunhoHTML()}
+<style>
+.pdv-fichas-bar{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:12px;}
+.pdv-fpasso{border:1.5px solid #E2E8F0;background:#fff;border-radius:999px;padding:7px 12px;font-size:12px;font-weight:700;color:#475569;cursor:pointer;}
+.pdv-fpasso b{display:inline-flex;width:18px;height:18px;border-radius:50%;background:#E2E8F0;color:#334155;align-items:center;justify-content:center;font-size:11px;margin-right:4px;}
+.pdv-fpasso.on{border-color:var(--rose,#b83260);background:#FDF2F8;color:var(--rose,#b83260);} .pdv-fpasso.on b{background:var(--rose,#b83260);color:#fff;}
+.pdv-fpasso.feito b{background:#10B981;color:#fff;}
+.pdv-fmodo{margin-left:auto;border:none;background:none;color:var(--muted);font-size:12px;font-weight:700;cursor:pointer;text-decoration:underline;}
+.pdv-grid.fichas{grid-template-columns:1fr !important;max-width:760px;margin:0 auto;}
+.pdv-grid.fichas [data-ficha]{display:none;}
+.pdv-grid.fichas[data-f="1"] [data-ficha="1"],.pdv-grid.fichas[data-f="2"] [data-ficha="2"],.pdv-grid.fichas[data-f="3"] [data-ficha="3"],.pdv-grid.fichas[data-f="4"] [data-ficha="4"],.pdv-grid.fichas[data-f="5"] [data-ficha="5"]{display:block;}
+.pdv-grid.fichas[data-f="1"] .pdv-col-dir,.pdv-grid.fichas[data-f="3"] .pdv-col-dir,.pdv-grid.fichas[data-f="2"] .pdv-col-esq,.pdv-grid.fichas[data-f="4"] .pdv-col-esq,.pdv-grid.fichas[data-f="5"] .pdv-col-esq{display:none;}
+.pdv-grid.fichas .pdv-hr-f{display:none;}
+.pdv-fichas-nav{display:flex;justify-content:space-between;gap:8px;max-width:760px;margin:12px auto 0;position:sticky;bottom:8px;z-index:5;}
+.pdv-fichas-nav .btn{padding:11px 18px;font-size:13px;}
+.pdv-rasc-abas{position:fixed;bottom:0;right:16px;z-index:9990;display:flex;gap:6px;}
+.pdv-rasc-aba{display:flex;align-items:center;gap:8px;background:#fff;border:1.5px solid var(--rose,#b83260);border-bottom:none;border-radius:10px 10px 0 0;padding:8px 10px;font-size:12px;font-weight:700;color:var(--rose,#b83260);cursor:pointer;box-shadow:0 -4px 14px rgba(0,0,0,.08);max-width:220px;}
+.pdv-rasc-aba span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.pdv-rasc-aba button{border:none;background:#FEE2E2;color:#991B1B;border-radius:6px;width:20px;height:20px;font-size:11px;cursor:pointer;flex-shrink:0;}
+</style>`;
 }
+// Troca de ficha sem re-renderizar (rápido e não perde o que está sendo digitado).
+window.pdvFicha = (n) => {
+  n = Math.min(5, Math.max(1, Number(n) || 1)); PDV._ficha = n;
+  const g = document.querySelector('.pdv-grid'); if (!g) return;
+  g.dataset.f = String(n);
+  document.querySelectorAll('[data-fpasso]').forEach(b => { const k = Number(b.dataset.fpasso); b.classList.toggle('on', k === n); b.classList.toggle('feito', k < n); });
+  const NOMES = { 1: '👤 Cliente', 2: '📅 Entrega', 3: '🛒 Produtos', 4: '💐 Destinatário e cartão', 5: '💳 Pagamento' };
+  const pv = document.querySelector('[data-fprev]'), nx = document.querySelector('[data-fnext]'), nl = document.querySelector('[data-fnext-l]');
+  if (pv) pv.style.visibility = n === 1 ? 'hidden' : 'visible';
+  if (nx) nx.style.visibility = n === 5 ? 'hidden' : 'visible';
+  if (nl) nl.textContent = NOMES[n + 1] || '';
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+  setTimeout(() => { const el = g.querySelector(`[data-ficha="${n}"] input:not([type=hidden]):not([disabled]), [data-ficha="${n}"] select, [data-ficha="${n}"] textarea`); if (el && !el.value) try { el.focus({ preventScroll: true }); } catch (_) {} }, 50);
+};
+window.pdvModoFichas = (on) => { try { localStorage.setItem('fv_pdv_fichas', on ? '1' : '0'); } catch (_) {} _rerender(); };
 
 // ── Finalizar PDV ────────────────────────────────────────────
 export async function finalizePDV(){
