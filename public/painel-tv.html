@@ -298,6 +298,13 @@ body.sin-estrela  #sin-badge{border-color:var(--gold);box-shadow:0 0 2.6vh rgba(
 .kpi span{font-size:1.5vh;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.3vh;margin-top:.7vh;}
 .kpi.atraso.on{border-color:#F0527A;animation:sinBlink 1.1s steps(2,end) infinite;}
 .kpi.atraso.on b{color:#FF5C85;}
+/* 🎄 Meta Natal (Marcia 03/dez): só a %, sem R$ */
+.kpi.natal{flex:1.6;border-color:rgba(246,215,133,.45);background:linear-gradient(135deg,rgba(22,101,52,.35),var(--panel));}
+.kpi.natal b{color:#F6D785;}
+.kpi.natal .n-bar{width:92%;height:1.1vh;border-radius:1vh;background:rgba(255,255,255,.12);margin-top:.8vh;position:relative;overflow:hidden;}
+.kpi.natal .n-fill{position:absolute;left:0;top:0;bottom:0;border-radius:1vh;background:linear-gradient(90deg,#22C55E,#F6D785);}
+.kpi.natal .n-ritmo{position:absolute;top:-.2vh;bottom:-.2vh;width:.35vh;background:#fff;opacity:.85;}
+.kpi.natal.batida{border-color:#22C55E;}
 @keyframes sinBlink{0%,100%{box-shadow:0 0 0 0 rgba(240,47,80,.5);background:var(--panel);}50%{box-shadow:0 0 0 .8vh rgba(240,47,80,0);background:#3A1426;}}
 .sin-fall{position:fixed;top:-40px;z-index:40;pointer-events:none;font-size:3vh;animation:sinFall linear forwards;}
 @keyframes sinFall{to{transform:translateY(108vh) rotate(360deg);opacity:.15;}}
@@ -364,6 +371,7 @@ body.sin-estrela  #sin-badge{border-color:var(--gold);box-shadow:0 0 2.6vh rgba(
     <div class="kpi"><b id="k-entr">0</b><span>Entregues</span></div>
     <div class="kpi"><b id="k-ticket">R$ 0</b><span>Ticket médio</span></div>
     <div class="kpi atraso" id="k-atraso-box"><b id="k-atraso">0</b><span>Atrasados</span></div>
+    <div class="kpi natal" id="k-natal-box" style="display:none;" title="Meta agressiva acumulada até 24/12 às 12h — batendo, fechamos 26/12 e 02/01"><b id="k-natal">0%</b><div class="n-bar"><div class="n-fill" id="k-natal-fill"></div><div class="n-ritmo" id="k-natal-ritmo"></div></div><span id="k-natal-txt">🎄 Meta p/ fechar 26/12 e 02/01</span></div>
   </div>
 
   <!-- 🌡️ Termômetro da meta geral, todos os canais (sem valores) -->
@@ -1071,8 +1079,21 @@ async function loadLoja(){
   if (Date.now() - _lojaAt < 25000) return; _lojaAt = Date.now();
   try {
     const r = await fetch(API+'/comissoes/resumo-dia', { headers:{'Authorization':'Bearer '+token}, cache:'no-store' });
-    if (r.ok) { const d = await r.json(); window._loja = d.loja || null; }
+    if (r.ok) { const d = await r.json(); window._loja = d.loja || null; try { renderNatal(d.metaNatal); } catch(_){} }
   } catch(_){}
+}
+// 🎄 Meta Natal: % da meta agressiva acumulada até 24/12 12h (sem R$). A marquinha
+// branca é onde o planejado diz que deveríamos estar até ontem.
+function renderNatal(n){
+  const box=document.getElementById('k-natal-box'); if(!box) return;
+  if(!n){ box.style.display='none'; return; }
+  box.style.display='';
+  const pct=Number(n.pct)||0;
+  document.getElementById('k-natal').textContent=pct.toLocaleString('pt-BR',{maximumFractionDigits:1})+'%';
+  document.getElementById('k-natal-fill').style.width=Math.min(100,pct)+'%';
+  const rt=document.getElementById('k-natal-ritmo'); rt.style.left=Math.min(100,Number(n.ritmoPct)||0)+'%'; rt.style.display=n.encerrada?'none':'';
+  box.classList.toggle('batida',!!n.batida);
+  document.getElementById('k-natal-txt').textContent = n.batida ? '🎉 Meta batida! Fechamos 26/12 e 02/01' : n.encerrada ? '🎄 Meta até 24/12 12h encerrada' : (pct>=(Number(n.ritmoPct)||0) ? '🎄 Fechar 26/12 e 02/01 · no ritmo ✅' : '🎄 Fechar 26/12 e 02/01 · abaixo do ritmo');
 }
 async function fetchAll(){
   loadLoja();

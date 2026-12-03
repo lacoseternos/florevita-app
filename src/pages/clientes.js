@@ -140,17 +140,19 @@ export function canManageClientTier(){
   return false;
 }
 
-// Regra (definida pela operacao):
-//   0-1 pedidos   = Novo (1o pedido ainda e cliente novo)
-//   2-3 pedidos   = Recorrente (vira recorrente ao completar o 2o)
-//   4+ pedidos    = VIP
-//   10+ pedidos   = Diamante (tier extra)
-function tierByCount(totalOrders = 0){
+// Regra (Marcia 03/dez/2026):
+//   0-2 pedidos   = Novo
+//   3+ pedidos    = Recorrente
+//   5+ pedidos    = VIP
+//   10+ pedidos   = Diamante — OU 5+ pedidos com ticket médio acima de R$ 350
+export const TIER_TICKET_DIAMANTE = 350;
+function tierByCount(totalOrders = 0, totalSpent = 0){
   const n = parseInt(totalOrders) || 0;
-  if(n >= 10) return TIER_DEFS.diamante;
-  if(n >= 4)  return TIER_DEFS.vip;
-  if(n >= 2)  return TIER_DEFS.recorrente;
-  return TIER_DEFS.novo; // 0 ou 1
+  const ticket = n > 0 ? (Number(totalSpent) || 0) / n : 0;
+  if(n >= 10 || (n >= 5 && ticket > TIER_TICKET_DIAMANTE)) return TIER_DEFS.diamante;
+  if(n >= 5)  return TIER_DEFS.vip;
+  if(n >= 3)  return TIER_DEFS.recorrente;
+  return TIER_DEFS.novo;
 }
 
 // Aceita número (legado) OU objeto cliente; respeita tierOverride quando definido
@@ -158,7 +160,7 @@ export function getClientTier(input = 0){
   if(input && typeof input === 'object'){
     const ov = input.tierOverride;
     if(ov && TIER_DEFS[ov]) return { ...TIER_DEFS[ov], overridden: true };
-    return tierByCount(input.totalOrders || 0);
+    return tierByCount(input.totalOrders || 0, input.totalSpent || 0);
   }
   return tierByCount(input);
 }

@@ -6,7 +6,7 @@ import { toast, setPage, logActivity as _logActivity, getActivities as _getActiv
 import { can, findColab } from '../services/auth.js';
 import { invalidateCache } from '../services/cache.js';
 import { opcoesPermitidas, isAdmin, normalizeUnidade, labelUnidade, podeCriarPedido } from '../utils/unidadeRules.js';
-import { tierBadgeHTML, getClientWithStats } from './clientes.js';
+import { tierBadgeHTML, getClientWithStats, getClientTier } from './clientes.js';
 import { fmtOrderNum } from '../utils/formatters.js';
 import { expressLiberada } from '../services/expressStatus.js';
 import { ehKitCliente, notasDoKit } from './kitCliente.js';
@@ -1351,8 +1351,10 @@ export function renderPDV(){
         // recentes carregados). Vem do servidor quando o cliente é escolhido.
         const _hist = PDV._hist?.[PDV.clientId] || null;
         const totalP = Math.max(parseInt(_cs.totalOrders) || 0, _hist?.n || 0);
-        const labelTier = totalP <= 1 ? 'Novo' : totalP >= 4 ? 'VIP' : 'Recorrente';
-        const corTier  = totalP <= 1 ? '#059669' : totalP >= 4 ? '#D97706' : '#1D4ED8';
+        // Mesma régua do CRM (Marcia 03/dez): 3 Recorrente · 5 VIP · 10 (ou 5 c/ ticket > R$350) Diamante.
+        const _tier = getClientTier(_cs.tierOverride ? _cs : { totalOrders: totalP, totalSpent: Math.max(Number(_cs.totalSpent) || 0, _hist?.gasto || 0) });
+        const labelTier = _tier.icon + ' ' + _tier.label;
+        const corTier  = _tier.color;
         // Endereco cadastrado do cliente (se houver). Marcia 02/jun/2026:
         // atendente escolhe usar o cadastrado OU digitar outro novo.
         const ad = _cs.address || _cs.endereco || {};

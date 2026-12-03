@@ -659,13 +659,33 @@ export function renderResumoTopo() {
 // 🌡️ Termômetro da meta geral (Marcia 29/out/2026): meta da loja do dia,
 // atualiza a cada 1 min enquanto o Meu Painel está aberto e toca a
 // musiquinha quando a luz sobe.
-let _lojaTermo = null, _lojaTermoAt = 0, _lojaTermoIv = null;
+let _lojaTermo = null, _lojaTermoAt = 0, _lojaTermoIv = null, _natal = null;
+// 🎄 Meta Natal (Marcia 03/dez): % da meta agressiva acumulada até 24/12 12h — só %, sem R$.
+function _natalHTML(n) {
+  if (!n) return '';
+  const pct = Number(n.pct) || 0, rit = Math.min(100, Number(n.ritmoPct) || 0);
+  const noRitmo = pct >= rit;
+  const txt = n.batida ? '🎉 Meta batida! Fechamos 26/12 e 02/01' : n.encerrada ? 'Meta até 24/12 12h encerrada'
+    : noRitmo ? 'No ritmo ✅ — continua assim!' : 'Abaixo do ritmo — bora acelerar 💪';
+  return `<div class="card" style="margin-bottom:14px;padding:14px 16px;border:1.5px solid #F6D785;background:linear-gradient(135deg,#F0FDF4,#FFFBEB);">
+    <div style="display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap;">
+      <div><div style="font-size:13px;font-weight:900;color:#166534;">🎄 Meta para fechar 26/12 e 02/01</div>
+        <div style="font-size:11px;color:#64748B;">Meta acumulada até 24/12 às 12h</div></div>
+      <div style="font-size:26px;font-weight:900;color:#166534;">${pct.toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%</div>
+    </div>
+    <div style="position:relative;height:12px;border-radius:8px;background:#E2E8F0;margin-top:8px;overflow:hidden;">
+      <div style="position:absolute;inset:0 auto 0 0;width:${Math.min(100, pct)}%;background:linear-gradient(90deg,#22C55E,#EAB308);border-radius:8px;"></div>
+      ${n.encerrada ? '' : `<div title="Onde deveríamos estar até ontem" style="position:absolute;top:0;bottom:0;left:${rit}%;width:3px;background:#1E293B;opacity:.7;"></div>`}
+    </div>
+    <div style="font-size:12px;font-weight:700;margin-top:6px;color:${n.batida || noRitmo ? '#166534' : '#B45309'};">${txt}</div>
+  </div>`;
+}
 function _carregarTermometro() {
   _lojaTermoAt = Date.now();
   return GET('/comissoes/resumo-dia').then(r => {
     const l = r?.loja || null;
-    const mudou = JSON.stringify(l) !== JSON.stringify(_lojaTermo);
-    _lojaTermo = l;
+    const mudou = JSON.stringify(l) !== JSON.stringify(_lojaTermo) || JSON.stringify(r?.metaNatal || null) !== JSON.stringify(_natal);
+    _lojaTermo = l; _natal = r?.metaNatal || null;
     if (l?.status) checarSubidaNivel(l.status);
     if (mudou && S.page === 'meuPainel') import('../main.js').then(m => m.render()).catch(() => {});
   }).catch(() => {});
@@ -718,6 +738,7 @@ export function renderMeuPainel() {
 
   return `
 ${termometroHTML(_lojaTermo)}
+${_natalHTML(_natal)}
 ${_minhaMetaCache?.meta ? renderMinhaMeta(_minhaMetaCache.meta, nome) : `<div class="card" style="margin-bottom:14px;"><div style="font-family:'Playfair Display',serif;font-size:18px;color:#9F1239;">Olá, ${nome.split(' ')[0]} 🌹</div><div style="font-size:12px;color:var(--muted);">${cargo}</div></div>${renderMetasVenda(_metasVendaCache)}`}
 ${renderComparativoAtendimento(_campanhaCache?.ativa ? _campanhaCache.comparativo : null)}
 ${renderCampanhaColab(_campanhaCache)}

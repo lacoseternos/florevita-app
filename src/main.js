@@ -1474,7 +1474,7 @@ function bindPageActions(){
             }
             if (o.recipient && String(o.recipient).trim()) { const k = _nz(o.recipient) + '|' + String(o.recipientPhone||'').replace(/\D/g,'').slice(-8); if (!vD.has(k)) { vD.add(k); dests.push(o); } }
           }
-          PDV._hist[_cid] = { n: ped.length, ends: ends.slice(0, 6), dests: dests.slice(0, 6), end: ends[0] || null, dest: dests[0] || null };
+          PDV._hist[_cid] = { n: ped.length, gasto: (Number(h?.resumo?.gasto) || 0) / 100, ends: ends.slice(0, 6), dests: dests.slice(0, 6), end: ends[0] || null, dest: dests[0] || null };
           if (S.page === 'pdv' && PDV.clientId === _cid) render();
         }).catch(() => { PDV._hist[_cid] = { n: 0 }; });
       }
