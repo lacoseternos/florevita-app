@@ -160,6 +160,26 @@ export function problemasDoDia(g, habitual) {
   return { msgs, campos };
 }
 
+// Para o módulo PONTO (Marcia 02/dez): mesma conferência do RH, direto nos
+// registros crus { userId, date, chegada, … }. Devolve Map 'userId|date' → { msgs, campos }.
+export function problemasPorRegistro(registros) {
+  const porUser = {};
+  for (const r of registros || []) (porUser[String(r.userId || '')] = porUser[String(r.userId || '')] || []).push(r);
+  const out = new Map();
+  for (const [uid, lista] of Object.entries(porUser)) {
+    const dias = lista.map(r => ({ data: r.date, entrada: r.chegada || '', saidaAlmoco: r.saidaAlmoco || '', voltaAlmoco: r.voltaAlmoco || '', saidaIntervalo: r.saidaIntervalo || '', voltaIntervalo: r.voltaIntervalo || '', saida: r.saida || '' }));
+    const hab = _escalaDe({ _id: uid }) || _entradaHabitual(dias);
+    const hoje = new Date(Date.now() - 4 * 3600e3).toISOString().slice(0, 10);
+    for (const g of dias) {
+      const p = problemasDoDia(g, hab);
+      // Hoje ainda em andamento: falta de saída/volta não é erro.
+      if (g.data === hoje) p.msgs = p.msgs.filter(m => !/^sem saída|não voltou|jornada curta/.test(m));
+      if (p.msgs.length) out.set(uid + '|' + g.data, p);
+    }
+  }
+  return out;
+}
+
 // ── HELPERS ──────────────────────────────────────────────────
 function _colabKey(c) { return String(c?._id || c?.id || c?.backendId || c?.email || c?.name || ''); }
 // Aliases pra compat — TUDO vem do utils/colabStats.js agora

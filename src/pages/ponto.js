@@ -6,6 +6,7 @@ import { toast } from '../utils/helpers.js';
 import { findColab, getColabs } from '../services/auth.js';
 import { minutosTrabalhados } from '../utils/ponto.js';
 import { rolec } from '../utils/formatters.js';
+import { problemasPorRegistro } from './rh.js';
 
 // ── TIMEZONE MANAUS (UTC-4, sem horario de verao) ────────────
 // Delegado ao serverClock.js — que sincroniza com o servidor e
@@ -917,8 +918,11 @@ export function renderPonto() {
         byUser[k].push(r);
       });
 
+      // 🔴 Fora do padrão (Marcia 02/dez): mesma conferência do RH.
+      const _probs = problemasPorRegistro([...(S._pontoRecords || []).filter(x => x.date !== (filtered[0]||{}).date), ...Object.values(byUser).map(g => mergeRecords(g))]);
       const cards = Object.values(byUser).map(group => {
         const r = mergeRecords(group);
+        const _p = _probs.get(String(r.userId || '') + '|' + r.date);
         const es = getEntradaSaida(r);
         const parcial = calcMinutosParciais(r);
         const totalDisplay = es.total > 0
@@ -926,7 +930,7 @@ export function renderPonto() {
           : (parcial > 0 ? `${fmtHrs(parcial)} <span style="color:var(--gold);font-weight:600;">(em andamento)</span>` : '—');
         const dataFmt = new Date(r.date+'T12:00').toLocaleDateString('pt-BR');
         return `
-<div class="card" style="margin-bottom:10px;border-left:4px solid var(--rose);">
+<div class="card" style="margin-bottom:10px;border-left:4px solid ${_p ? '#DC2626' : 'var(--rose)'};${_p ? 'background:#FEF2F2;' : ''}">
   <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
     <div>
       <div style="font-size:15px;font-weight:700;color:var(--ink);">
@@ -944,6 +948,7 @@ export function renderPonto() {
       <div style="margin-top:6px;font-size:13px;">
         \u23F1\uFE0F Total: <strong style="color:var(--ink)">${totalDisplay}</strong>
       </div>
+      ${_p ? `<div style="margin-top:6px;display:inline-block;background:#FEE2E2;border:1.5px solid #FCA5A5;color:#B91C1C;border-radius:999px;padding:3px 10px;font-size:11.5px;font-weight:800;">🔴 Fora do padrão: ${_p.msgs.join(' · ').replace(/[<>&]/g,'')}</div>` : ''}
     </div>
     ${canEditPonto ? `<div style="display:flex;gap:6px;">
       <button class="btn-ponto-edit" data-rid="${r.id || r._id || ''}"
@@ -955,7 +960,8 @@ export function renderPonto() {
 </div>`;
       }).join('');
 
-      mainPanel = `<div>${cards}</div>`;
+      const _nProb = Object.values(byUser).filter(g => { const r = mergeRecords(g); return _probs.has(String(r.userId || '') + '|' + r.date); }).length;
+      mainPanel = `${_nProb ? `<div class="card" style="margin-bottom:10px;background:#FEF2F2;border:2px solid #FCA5A5;color:#B91C1C;font-weight:800;font-size:13px;">🔴 ${_nProb} ponto(s) fora do padrão neste dia — destacados em vermelho abaixo.</div>` : ''}<div>${cards}</div>`;
     }
   } else {
     // ── Weekly/Monthly: summary table ─────────────────────
@@ -967,6 +973,11 @@ export function renderPonto() {
       byUserDay[k].push(r);
     });
     const mergedRecords = Object.values(byUserDay).map(g => mergeRecords(g));
+    // 🔴 Fora do padrão (Marcia 02/dez) — usa o histórico todo pro horário habitual.
+    const _probs = problemasPorRegistro([...(S._pontoRecords || []).filter(x => !byUserDay[_canonForRecord(x) + '|' + x.date]), ...mergedRecords]);
+    const _pDe = (r) => _probs.get(String(r.userId || '') + '|' + r.date);
+    const _nProb = mergedRecords.filter(_pDe).length;
+    const _cel = (r, k) => { const p = _pDe(r); const v = r[k] || '\u2014'; return p && p.campos.has(k === 'chegada' ? 'entrada' : k) ? `<span style="display:inline-block;border:2px solid #DC2626;border-radius:999px;padding:0 6px;color:#B91C1C;font-weight:800;background:#fff;">${v}</span>` : v; };
 
     // ── IP por colaborador (destaca IP incomum com 🚨) ───────────
     // Marcia (set/2026): mostra o IP usado no ponto; se for diferente dos que
@@ -1035,6 +1046,7 @@ export function renderPonto() {
   </table></div>
 </div>
 
+${_nProb ? `<div class="card" style="background:#FEF2F2;border:2px solid #FCA5A5;color:#B91C1C;font-weight:800;font-size:13px;">🔴 ${_nProb} registro(s) fora do padrão no período — destacados em vermelho na lista abaixo (atraso, batida faltando, almoço/intervalo diferente…).</div>` : ''}
 <div class="card">
   <div class="card-title">\uD83D\uDCC4 Registros Detalhados \u2014 ${range.label}
     <span style="font-size:11px;font-weight:400;color:var(--muted)">${mergedRecords.length} registros</span>
@@ -1042,16 +1054,16 @@ export function renderPonto() {
   <div class="tw"><table>
     <thead><tr><th>Data</th><th>Funcionário</th><th>Cargo</th><th>Chegada</th><th>S. Almoço</th><th>V. Almoço</th><th>S. Interv.</th><th>V. Interv.</th><th>Saída</th><th>Total</th><th>IP</th>${canEditPonto ? '<th>Ações</th>' : ''}</tr></thead>
     <tbody>
-    ${mergedRecords.sort((a,b) => b.date.localeCompare(a.date)).slice(0, 200).map(r => `<tr>
-      <td>${new Date(r.date + 'T12:00').toLocaleDateString('pt-BR')}</td>
+    ${mergedRecords.sort((a,b) => b.date.localeCompare(a.date)).slice(0, 200).map(r => { const _p = _pDe(r); return `<tr style="${_p ? 'background:#FEF2F2;' : ''}">
+      <td>${_p ? '🔴 ' : ''}${new Date(r.date + 'T12:00').toLocaleDateString('pt-BR')}${_p ? `<div style="font-size:10px;color:#B91C1C;font-weight:700;max-width:220px;">${_p.msgs.join(' · ').replace(/[<>&]/g,'')}</div>` : ''}</td>
       <td style="font-weight:600">${r.userName || '—'}</td>
       <td><span class="tag ${rolec(r.userRole)}">${r.userRole || '—'}</span></td>
-      <td>${r.chegada || '\u2014'}</td>
-      <td>${r.saidaAlmoco || '\u2014'}</td>
-      <td>${r.voltaAlmoco || '\u2014'}</td>
-      <td>${r.saidaIntervalo || '\u2014'}</td>
-      <td>${r.voltaIntervalo || '\u2014'}</td>
-      <td>${r.saida || '\u2014'}</td>
+      <td>${_cel(r,'chegada')}</td>
+      <td>${_cel(r,'saidaAlmoco')}</td>
+      <td>${_cel(r,'voltaAlmoco')}</td>
+      <td>${_cel(r,'saidaIntervalo')}</td>
+      <td>${_cel(r,'voltaIntervalo')}</td>
+      <td>${_cel(r,'saida')}</td>
       <td style="font-weight:700">${calcHoras(r)}</td>
       <td>${_cellIps(r)}</td>
       ${canEditPonto ? `<td style="white-space:nowrap;">
@@ -1060,7 +1072,7 @@ export function renderPonto() {
         <button class="btn-ponto-del" data-rid="${r.id || r._id || ''}"
           style="padding:4px 8px;background:#FFEBEE;border:1px solid #FCC;color:#C62828;border-radius:6px;font-size:10px;cursor:pointer;">\uD83D\uDDD1\uFE0F</button>
       </td>` : ''}
-    </tr>`).join('')}
+    </tr>`; }).join('')}
     </tbody>
   </table></div>
 </div>`;
