@@ -44,52 +44,56 @@ function _dadosEntrega(o) {
   const end = [o.deliveryStreet, o.deliveryNumber, o.deliveryComplement, o.deliveryNeighborhood].filter(Boolean).join(', ');
   return { data, horario, ehEntrega, end };
 }
-// Pedido do SITE (Marcia 03/dez): mensagem de boas-vindas — o cliente ainda não falou com a gente.
-// Frase da foto (Marcia 03/dez) — vale pros dois modelos.
-const _fraseFoto = (ehEntrega, nome = '') => `📸 ${nome ? nome + ', a' : 'A'}ssim que o seu pedido ficar pronto, vamos te enviar uma foto por aqui para você conferir cada detalhe antes de ele ${ehEntrega ? 'sair para a entrega' : 'ficar disponível para retirada'} 💚`;
-export function mensagemSite(o, atendente = '') {
-  const nome = String(o.clientName || o.client?.nome || '').trim().split(/\s+/)[0];
-  const { data, horario, ehEntrega, end } = _dadosEntrega(o);
-  const itens = (o.items || []).map(i => `${Number(i.qty) || 1}x ${i.name || ''}`);
+// Modelo escolhido pela Marcia (03/dez): poucos emojis, títulos em negrito.
+// Nome só no "Olá" — e só se parecer nome de verdade (às vezes cadastram o número).
+function _primeiroNome(o) {
+  const n = String(o.clientName || o.client?.nome || '').trim().split(/\s+/)[0] || '';
+  return /^[A-Za-zÀ-ÖØ-öø-ÿ]{2,}$/.test(n) ? n.charAt(0).toUpperCase() + n.slice(1).toLowerCase() : '';
+}
+function _horarioCurto(o) {
+  const per = String(o.scheduledPeriod || '').toLowerCase();
+  const FAIXA = { 'manhã': '08h às 12h', 'manha': '08h às 12h', 'tarde': '12h30 às 18h', 'noite': '18h às 20h', 'comercial': '08h às 17h' };
+  if (/espec/.test(per) && o.scheduledTime) return `entre ${o.scheduledTime}${o.scheduledTimeEnd ? ' e ' + o.scheduledTimeEnd : ''}`;
+  if (/express/.test(per)) return 'Express (até 2h após o pagamento)';
+  return per ? `${per}${FAIXA[per] ? ' (' + FAIXA[per] + ')' : ''}` : '';
+}
+function _blocoPedido(o, { taxa = false } = {}) {
+  const { data, ehEntrega, end } = _dadosEntrega(o);
+  const hr = _horarioCurto(o);
+  const itens = (o.items || []).map(i => `${Number(i.qty) || 1}x ${i.name || ''}`).join(', ');
   const fee = Number(o.deliveryFee) || 0;
   return [
-    `Olá${nome ? ', ' + nome : ''}! 🌹 Aqui é da *Floricultura Laços Eternos*.`, '',
-    `Já recebemos o seu pedido pelo site e o pagamento está *confirmado* ✅`, '',
-    `📝 Pedido *#${num(o)}*`,
-    ...(itens.length ? itens : []), '',
-    o.recipient ? `💐 Para: ${o.recipient}` : '',
-    data ? `📅 ${ehEntrega ? 'Entrega' : 'Retirada'}: ${data}${horario ? ' · ' + horario : ''}` : '',
-    ehEntrega && end ? `📍 ${end}` : '',
-    ehEntrega ? (fee > 0 ? `🚚 Taxa de entrega: ${brl(fee)}` : '🚚 Entrega grátis') : '',
-    `💰 Total pago: ${brl(o.total)}`, '',
-    _fraseFoto(ehEntrega), '',
-    `Qualquer dúvida, é só responder por aqui${atendente ? ' — me chamo ' + atendente : ''} ☺️🌹`,
-  ].filter((l, i, a) => !(l === '' && (i === 0 || a[i - 1] === ''))).join('\n').trim();
+    itens ? `*Itens:* ${itens}` : '',
+    o.recipient ? `*Para:* ${o.recipient}` : '',
+    data ? `*${ehEntrega ? 'Entrega' : 'Retirada'}:* ${data}${hr ? ' · ' + hr : ''}` : '',
+    ehEntrega && end ? `*Endereço:* ${end}` : '',
+    taxa && ehEntrega ? `*Taxa de entrega:* ${fee > 0 ? brl(fee) : 'grátis'}` : '',
+    `*Total:* ${brl(o.total)}`,
+  ];
+}
+const _fraseFoto = (o) => `Assim que ficar pronto, enviaremos uma foto para você ver como ficou antes ${_dadosEntrega(o).ehEntrega ? 'de sair para a entrega' : 'da retirada'}.`;
+const _limpa = (linhas) => linhas.filter(l => l !== null).filter((l, i, a) => !(l === '' && (i === 0 || a[i - 1] === ''))).join('\n').trim();
+// Pedido do SITE: boas-vindas — o cliente ainda não falou com a gente.
+export function mensagemSite(o, atendente = '') {
+  const nome = _primeiroNome(o);
+  return _limpa([
+    `Olá${nome ? ', ' + nome : ''}! Aqui é da *Floricultura Laços Eternos*.`,
+    `Já recebemos o seu pedido *#${num(o)}* pelo site e o pagamento está confirmado ✅`, '',
+    ..._blocoPedido(o, { taxa: true }).filter(Boolean), '',
+    _fraseFoto(o), '',
+    `Qualquer dúvida, é só responder por aqui${atendente ? ' — me chamo ' + atendente : ''} 😊🌹`,
+  ]);
 }
 export function mensagemSistema(o) {
-  const nome = String(o.clientName || o.client?.nome || '').trim().split(/\s+/)[0];
-  const data = o.scheduledDate ? String(o.scheduledDate).slice(0, 10).split('-').reverse().join('/') : '';
-  const per = String(o.scheduledPeriod || '');
-  // Intervalo do horário (Marcia 03/dez): turno com o horário de cada um.
-  const FAIXA = { 'manhã': 'das 08h às 12h', 'manha': 'das 08h às 12h', 'tarde': 'das 12h30 às 18h', 'noite': 'das 18h às 20h', 'comercial': 'das 08h às 17h' };
-  const horario = /espec/i.test(per) && o.scheduledTime ? `entre ${o.scheduledTime}${o.scheduledTimeEnd ? ' e ' + o.scheduledTimeEnd : ''}`
-    : /express/i.test(per) ? 'Express (até 2h após o pagamento)'
-    : (per ? `turno da ${per.toLowerCase()}${FAIXA[per.toLowerCase()] ? ' (' + FAIXA[per.toLowerCase()] + ')' : ''}` : '');
+  const nome = _primeiroNome(o);
   const vendedora = String(o.vendedorNome || o.createdByName || o.criadoPorNome || '').trim().split(/\s+/)[0];
-  const ehEntrega = !/retir/i.test(String(o.type || o.tipo || ''));
-  const end = [o.deliveryStreet, o.deliveryNumber, o.deliveryComplement, o.deliveryNeighborhood].filter(Boolean).join(', ');
-  const itens = (o.items || []).map(i => `${Number(i.qty) || 1}x ${i.name || ''}`);
-  return [
-    `Olá${nome ? ', ' + nome : ''}! ✅ *Pagamento confirmado!*`, '',
-    `Seu pedido *#${num(o)}* já está na nossa fila de produção 🌹`, '',
-    ...(itens.length ? ['🛒 *Itens*', ...itens, ''] : []),
-    o.recipient ? `💐 Para: ${o.recipient}` : '',
-    data ? `📅 ${ehEntrega ? 'Entrega' : 'Retirada'}: ${data}${horario ? ' · ' + horario : ''}` : '',
-    ehEntrega && end ? `📍 ${end}` : '',
-    `💰 Total: ${brl(o.total)}`, '',
-    _fraseFoto(ehEntrega, nome), '',
-    `Qualquer dúvida, estou à sua disposição${vendedora ? ', me chamo ' + vendedora : ''} ☺️🌹`,
-  ].filter((l, i, a) => !(l === '' && (i === 0 || a[i - 1] === ''))).join('\n').trim();
+  return _limpa([
+    `Olá${nome ? ', ' + nome : ''}! ✅ Pagamento confirmado.`,
+    `Seu pedido *#${num(o)}* já está na nossa fila de produção.`, '',
+    ..._blocoPedido(o).filter(Boolean), '',
+    _fraseFoto(o), '',
+    `Qualquer dúvida, estou à disposição${vendedora ? ' — me chamo ' + vendedora : ''} 😊🌹`,
+  ]);
 }
 
 async function _copiar(txt) {
