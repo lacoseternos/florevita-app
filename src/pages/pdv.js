@@ -1093,6 +1093,8 @@ window.pdvCopiarResumo = async () => {
 function _pdvGradeProdutosHTML() {
   // Balcão e Uber continuam com a busca simples de antes (Marcia 02/dez).
   if (PDV._quickBalcao || PDV._quickUber) return '';
+  // No "Lançar em formulário" fica a busca simples de antes, sem grade.
+  try { if (localStorage.getItem('fv_pdv_fichas') === '0') return ''; } catch (_) {}
   const ativos = (S.products || []).filter(p => p && p.ativo !== false && (p.activeOnSite !== false || p.ativo === true) && !/^arquiv/i.test(String(p.status || '')));
   const cont = {};
   for (const p of ativos) for (const c of (Array.isArray(p.categories) ? p.categories : [])) if (c && !/flower friday/i.test(c)) cont[c] = (cont[c] || 0) + 1;
@@ -1671,15 +1673,20 @@ export function renderPDV(){
   // Layout novo (Marcia 02/dez): stepper no topo, ficha num card grande com
   // título/subtítulo e painel "Resumo do pedido" ao lado (rodapé no celular).
   const _fi = _FICHA_INFO[_f];
+  // Escolha do jeito de lançar (Marcia 02/dez): fichas ou formulário.
+  const _modoSeg = `<div class="pdv-modo-seg" role="group" aria-label="Jeito de lançar">
+    <button type="button" class="${_fichasOn ? 'on' : ''}" onclick="pdvModoFichas(1)">🗂️ Lançar em fichas</button>
+    <button type="button" class="${_fichasOn ? '' : 'on'}" onclick="pdvModoFichas(0)">📝 Lançar em formulário</button>
+  </div>`;
   const _fichasBar = _fichasOn ? `<div class="pdv-fx-top">
     <div class="pdv-fx-top-l"><div class="pdv-fx-kicker">Novo pedido</div><div class="pdv-fx-h1">Lançar pedido</div></div>
-    <button type="button" class="pdv-fmodo" onclick="pdvModoFichas(0)" title="Mostrar o formulário inteiro numa tela só">📄 Ver tudo numa tela</button>
+    ${_modoSeg}
   </div>
   <ol class="pdv-fsteps">
     ${_FICHAS.map(([n]) => `<li><button type="button" class="pdv-fpasso ${n === _f ? 'on' : n < _f ? 'feito' : ''}" data-fpasso="${n}" onclick="pdvFicha(${n})"><span class="pdv-fpasso-n" data-n="${n}"></span><span class="pdv-fpasso-l">${_FICHA_INFO[n].t}</span></button></li>`).join('')}
   </ol>` : `<div class="pdv-fichas-bar">
-    <span style="font-size:12px;color:var(--muted);">Tudo numa tela só.</span>
-    <button type="button" class="pdv-fmodo" onclick="pdvModoFichas(1)">🗂️ Lançar em fichas</button>
+    <span style="font-size:13px;font-weight:800;color:var(--ink,#1E293B);">Lançar pedido</span>
+    <span style="margin-left:auto;">${_modoSeg}</span>
   </div>`;
   const _fichasNav = _fichasOn ? `<div class="pdv-fichas-nav">
     <button type="button" class="btn btn-ghost pdv-fx-prev" data-fprev onclick="pdvFicha(Number(document.querySelector('.pdv-grid').dataset.f)-1)" ${_f === 1 ? 'style="visibility:hidden"' : ''}>← Voltar</button>
@@ -2233,6 +2240,10 @@ ${abasRascunhoHTML()}
 .pdv-rasc-aba{display:flex;align-items:center;gap:8px;background:#fff;border:1.5px solid var(--rose);border-bottom:none;border-radius:12px 12px 0 0;padding:9px 11px;font-size:12px;font-weight:700;color:var(--rose);cursor:pointer;box-shadow:0 -4px 14px rgba(0,0,0,.08);max-width:220px;min-width:0;}
 .pdv-rasc-aba:hover{background:var(--petal);}
 .pdv-grid.fichas .pdv-so-vertudo{display:none !important;}
+.pdv-modo-seg{display:inline-flex;background:#F1F5F9;border-radius:999px;padding:3px;gap:2px;}
+.pdv-modo-seg button{border:none;background:transparent;border-radius:999px;padding:7px 14px;font-size:12.5px;font-weight:800;color:#475569;cursor:pointer;white-space:nowrap;}
+.pdv-modo-seg button.on{background:#fff;color:var(--rose,#b83260);box-shadow:0 1px 4px rgba(0,0,0,.12);}
+@media(max-width:560px){.pdv-modo-seg button{padding:6px 9px;font-size:11.5px;}}
 .pdv-rs-copiar{display:block;width:calc(100% - 24px);margin:8px 12px 0;border:1.5px solid var(--rose,#b83260);background:#fff;color:var(--rose,#b83260);border-radius:10px;padding:9px;font-weight:800;font-size:12.5px;cursor:pointer;}
 .pdv-rs-copiar:disabled{opacity:.45;cursor:not-allowed;}
 .pdv-rs-acoes{margin:10px 12px 12px;padding-top:10px;border-top:1px dashed var(--border,#e5e7eb);display:grid;gap:6px;}
