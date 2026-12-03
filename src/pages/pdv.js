@@ -1097,17 +1097,23 @@ function _pdvGradeProdutosHTML() {
   try { if (localStorage.getItem('fv_pdv_fichas') === '0') return ''; } catch (_) {}
   const ativos = (S.products || []).filter(p => p && p.ativo !== false && (p.activeOnSite !== false || p.ativo === true) && !/^arquiv/i.test(String(p.status || '')));
   const cont = {};
-  for (const p of ativos) for (const c of (Array.isArray(p.categories) ? p.categories : [])) if (c && !/flower friday/i.test(c)) cont[c] = (cont[c] || 0) + 1;
-  const cats = Object.entries(cont).sort((a, b) => b[1] - a[1]).slice(0, 18).map(x => x[0]);
+  for (const p of ativos) for (const c of (Array.isArray(p.categories) ? p.categories : [])) if (c && !/flower friday|adicionais/i.test(c)) cont[c] = (cont[c] || 0) + 1;
+  // Categoria que tem quase tudo (ex.: Aniversário, Amor & Romance) mostra sempre
+  // os mesmos produtos — fica de fora (Marcia 02/dez). Mín. 3 produtos.
+  const lim = Math.max(8, ativos.length * 0.35);
+  const cats = Object.entries(cont).filter(([, n]) => n >= 3 && n <= lim).sort((a, b) => b[1] - a[1]).slice(0, 12).map(x => x[0]);
+  // Mais vendidos (pedidos carregados) primeiro, dentro de cada categoria.
+  const vendas = {};
+  for (const o of (S.orders || [])) for (const it of (o.items || [])) { const pid = String(it.product || it.productId || it.id || '').split(':')[0]; if (pid) vendas[pid] = (vendas[pid] || 0) + (Number(it.qty) || 1); }
   const cat = PDV._gradeCat || '';
   const q = ''; // a busca por nome é o campo 'Buscar produto' acima (Marcia 02/dez)
   let lista = ativos.filter(p => (!cat || (p.categories || []).includes(cat)) && (!q || String(p.name || p.nome || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').includes(q)));
-  lista = lista.sort((a, b) => (b.destaque ? 1 : 0) - (a.destaque ? 1 : 0) || String(a.name || '').localeCompare(String(b.name || '')));
-  const mostrar = Number(PDV._gradeQtd) || 10;
+  lista = lista.sort((a, b) => (vendas[String(b._id)] || 0) - (vendas[String(a._id)] || 0) || String(a.name || '').localeCompare(String(b.name || '')));
+  const mostrar = Number(PDV._gradeQtd) || 6;
   const preco = (p) => { const pr = Number(p.salePrice ?? p.preco ?? p.price ?? 0); const pm = Number(p.promoPrice || 0); const promo = window._fvIsOnPromo ? window._fvIsOnPromo(p) : false; return promo && pm > 0 ? `<s>${$c(pr)}</s> ${$c(pm)}` : $c(pr); };
   return `<div class="pdv-grade">
     <div class="pdv-grade-cats">
-      <button type="button" class="${!cat ? 'on' : ''}" onclick="pdvGradeCat('')">Todos</button>
+      <button type="button" class="${!cat ? 'on' : ''}" onclick="pdvGradeCat('')">⭐ Mais vendidos</button>
       ${cats.map(c => `<button type="button" class="${cat === c ? 'on' : ''}" onclick="pdvGradeCat(${JSON.stringify(c).replace(/"/g, '&quot;')})">${esc(c)}</button>`).join('')}
     </div>
     <div class="pdv-grade-lista">${lista.slice(0, mostrar).map(p => `<button type="button" class="pdv-grade-item" onclick="window._fvPdvAddProd && window._fvPdvAddProd('${p._id}')" title="Adicionar ao carrinho">
@@ -1118,10 +1124,10 @@ function _pdvGradeProdutosHTML() {
   </div>`;
 }
 const _gradeRender = () => import('../main.js').then(m => m.render && m.render()).catch(() => {});
-window.pdvGradeCat = (c) => { PDV._gradeCat = c; PDV._gradeQtd = 10; _gradeRender(); };
+window.pdvGradeCat = (c) => { PDV._gradeCat = c; PDV._gradeQtd = 6; _gradeRender(); };
 let _gradeT = 0;
 window.pdvGradeBusca = (v) => { PDV._gradeBusca = v; PDV._gradeQtd = 10; clearTimeout(_gradeT); _gradeT = setTimeout(() => { _gradeRender().then(() => { const el = document.querySelector('.pdv-grade-busca'); if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); } }); }, 350); };
-window.pdvGradeMais = () => { PDV._gradeQtd = (Number(PDV._gradeQtd) || 10) + 10; _gradeRender(); };
+window.pdvGradeMais = () => { PDV._gradeQtd = (Number(PDV._gradeQtd) || 6) + 6; _gradeRender(); };
 
 function _pdvResumoFxAtualiza() { try { const el = document.querySelector('[data-fx-resumo]'); if (el) el.innerHTML = _pdvResumoFxHTML(); } catch (_) {} }
 // Atualiza o resumo enquanto preenche (os campos já gravam no PDV pelos eventos do main.js).
@@ -2256,8 +2262,7 @@ ${abasRascunhoHTML()}
 .pdv-grade-cats button{flex-shrink:0;border:1.5px solid var(--border,#e5e7eb);background:#fff;border-radius:999px;padding:5px 11px;font-size:12px;font-weight:700;color:#475569;cursor:pointer;white-space:nowrap;}
 .pdv-grade-cats button.on{border-color:var(--rose,#b83260);background:#FDF2F8;color:var(--rose,#b83260);}
 .pdv-grade-busca{margin:6px 0 8px;}
-.pdv-grade-lista{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;}
-@media(max-width:900px){.pdv-grade-lista{grid-template-columns:repeat(3,minmax(0,1fr));}}
+.pdv-grade-lista{display:grid;grid-template-columns:repeat(auto-fill,minmax(128px,1fr));gap:10px;}
 @media(max-width:520px){.pdv-grade-lista{grid-template-columns:repeat(2,minmax(0,1fr));}}
 .pdv-grade-item{display:flex;flex-direction:column;align-items:stretch;gap:3px;border:1px solid var(--border,#e5e7eb);background:#fff;border-radius:12px;padding:6px;cursor:pointer;text-align:left;transition:border-color .15s,box-shadow .15s;}
 .pdv-grade-item:hover{border-color:var(--rose,#b83260);box-shadow:0 4px 14px rgba(184,50,96,.12);}
