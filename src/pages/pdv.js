@@ -1018,6 +1018,52 @@ window.pdvFFFrase = (fr) => {
   import('../main.js').then(m => m.render()).catch(() => {});
 };
 window.pdvFFTroca = (on) => { PDV._ffTroca = !!on; import('../main.js').then(m => m.render()).catch(() => {}); };
+// ── Fichas: textos do cabeçalho + painel "Resumo do pedido" (Marcia 02/dez) ──
+const _FICHA_INFO = {
+  1: { ic: '👤', t: 'Cliente', s: 'Quem está comprando? Busque pelo nome ou telefone, ou cadastre um cliente novo.' },
+  2: { ic: '📅', t: 'Entrega', s: 'Quando e como o pedido chega: data, turno, tipo de entrega e endereço.' },
+  3: { ic: '🛒', t: 'Produtos', s: 'Monte o carrinho: busque os produtos e ajuste quantidades e valores.' },
+  4: { ic: '💐', t: 'Destinatário e cartão', s: 'Quem vai receber as flores e o que vai escrito no cartão.' },
+  5: { ic: '💳', t: 'Pagamento', s: 'Confira o total, escolha a forma de pagamento e finalize o pedido.' },
+};
+function _pdvResumoFxHTML() {
+  const cart = Array.isArray(PDV.cart) ? PDV.cart : [];
+  const qtd = cart.reduce((s, i) => s + (Number(i.qty) || 0), 0);
+  const sub = cart.reduce((s, i) => s + (Number(i.price) || 0) * (Number(i.qty) || 0), 0);
+  const fee = PDV.type === 'Delivery' ? (Number(PDV.deliveryFee) || 0) : 0;
+  const antes = sub - (Number(PDV.discount) || 0) + (Number(PDV.surcharge) || 0) + fee;
+  let cred = 0; try { cred = Number(creditoEfetivoPDV(antes)) || 0; } catch (_) {}
+  const total = Math.max(0, antes - cred);
+  const f = Math.min(5, Math.max(1, Number(PDV._ficha) || 1));
+  const dataBR = PDV.deliveryDate ? String(PDV.deliveryDate).split('-').reverse().join('/') : '';
+  const turno = PDV.deliveryPeriod === 'Horário específico' && PDV.deliveryTimeFrom ? `${PDV.deliveryTimeFrom}${PDV.deliveryTimeTo ? '–' + PDV.deliveryTimeTo : ''}` : (PDV.deliveryPeriod || '');
+  const tipoTx = PDV.type === 'Delivery' ? ('Delivery' + (PDV.neighborhood ? ' · ' + PDV.neighborhood : '')) : (PDV.type || '');
+  const nomes = cart.slice(0, 2).map(i => `${Number(i.qty) || 1}× ${i.name || ''}`).join(', ') + (cart.length > 2 ? '…' : '');
+  const linhas = [
+    [1, '👤', 'Cliente', PDV.clientName ? `${esc(PDV.clientName)}${PDV.clientPhone ? `<small>${esc(PDV.clientPhone)}</small>` : ''}` : ''],
+    [2, '📅', 'Entrega', dataBR ? `${dataBR}${turno ? ' · ' + esc(turno) : ''}<small>${esc(tipoTx)}</small>` : ''],
+    [3, '🛒', 'Produtos', qtd ? `${qtd} ${qtd === 1 ? 'item' : 'itens'}<small>${esc(nomes)}</small>` : ''],
+    [4, '💐', 'Destinatário', PDV.recipient ? `${esc(PDV.recipient)}${PDV.cardBlank ? '<small>Cartão em branco</small>' : (PDV.cardMessage ? '<small>Com mensagem no cartão</small>' : '')}` : ''],
+    [5, '💳', 'Pagamento', PDV.payment ? esc(PDV.payment) : ''],
+  ];
+  const vazio = { 1: 'Nenhum cliente ainda', 2: 'Data ainda não escolhida', 3: 'Carrinho vazio', 4: 'Ainda não preenchido', 5: 'A escolher' };
+  const quem = String(PDV.clientName || PDV.recipient || 'Sem cliente').split(' ').slice(0, 2).join(' ');
+  return `<div class="pdv-rs-full">
+    <div class="pdv-rs-h"><b>Resumo do pedido</b><span>Passo ${f} de 5</span></div>
+    ${linhas.map(([n, ic, lb, v]) => `<button type="button" class="pdv-rs-row${v ? ' ok' : ''}${n === f ? ' atual' : ''}" onclick="pdvFicha(${n})" title="Ir para a ficha ${lb}"><span class="pdv-rs-ic">${ic}</span><span class="pdv-rs-tx"><span class="pdv-rs-lb">${lb}</span><span class="pdv-rs-v${v ? '' : ' vazio'}">${v || vazio[n]}</span></span></button>`).join('')}
+    <div class="pdv-rs-tot"><span>Total</span><b>${$c(total)}</b></div>
+  </div>
+  <div class="pdv-rs-mini">
+    <div class="pdv-rs-mini-tx"><b>👤 ${esc(quem)}</b>${dataBR ? '📅 ' + dataBR + ' · ' : ''}🛒 ${qtd} ${qtd === 1 ? 'item' : 'itens'}</div>
+    <div class="pdv-rs-mini-tot"><small>Total</small><b>${$c(total)}</b></div>
+  </div>`;
+}
+function _pdvResumoFxAtualiza() { try { const el = document.querySelector('[data-fx-resumo]'); if (el) el.innerHTML = _pdvResumoFxHTML(); } catch (_) {} }
+// Atualiza o resumo enquanto preenche (os campos já gravam no PDV pelos eventos do main.js).
+let _fxResumoT = 0;
+const _fxResumoAgendar = (e) => { try { if (!e?.target?.closest?.('.pdv-fx-main')) return; } catch (_) { return; } clearTimeout(_fxResumoT); _fxResumoT = setTimeout(_pdvResumoFxAtualiza, 200); };
+try { document.addEventListener('change', _fxResumoAgendar, true); document.addEventListener('input', _fxResumoAgendar, true); } catch (_) {}
+
 export function renderPDV(){
   if(!can('pdv')) return `<div class="empty card"><div class="empty-icon">&#x1F6AB;</div><p>Sem permiss\u00e3o</p></div>`;
   try { _ffAjustarPrecos(); _ffSyncBrinde(); } catch (_) {}
@@ -1558,16 +1604,38 @@ export function renderPDV(){
   let _fichasOn = true; try { _fichasOn = localStorage.getItem('fv_pdv_fichas') !== '0'; } catch (_) {}
   const _f = Math.min(5, Math.max(1, Number(PDV._ficha) || 1));
   const _FICHAS = [[1, '👤 Cliente'], [2, '📅 Entrega'], [3, '🛒 Produtos'], [4, '💐 Destinatário e cartão'], [5, '💳 Pagamento']];
-  const _fichasBar = `<div class="pdv-fichas-bar">
-    ${_fichasOn ? _FICHAS.map(([n, l]) => `<button type="button" class="pdv-fpasso ${n === _f ? 'on' : n < _f ? 'feito' : ''}" data-fpasso="${n}" onclick="pdvFicha(${n})"><b>${n}</b> ${l}</button>`).join('') : '<span style="font-size:12px;color:var(--muted);">Tudo numa tela só.</span>'}
-    <button type="button" class="pdv-fmodo" onclick="pdvModoFichas(${_fichasOn ? 0 : 1})">${_fichasOn ? '📄 Ver tudo' : '🗂️ Lançar em fichas'}</button>
+  // Layout novo (Marcia 02/dez): stepper no topo, ficha num card grande com
+  // título/subtítulo e painel "Resumo do pedido" ao lado (rodapé no celular).
+  const _fi = _FICHA_INFO[_f];
+  const _fichasBar = _fichasOn ? `<div class="pdv-fx-top">
+    <div class="pdv-fx-top-l"><div class="pdv-fx-kicker">Novo pedido</div><div class="pdv-fx-h1">Lançar pedido</div></div>
+    <button type="button" class="pdv-fmodo" onclick="pdvModoFichas(0)" title="Mostrar o formulário inteiro numa tela só">📄 Ver tudo numa tela</button>
+  </div>
+  <ol class="pdv-fsteps">
+    ${_FICHAS.map(([n]) => `<li><button type="button" class="pdv-fpasso ${n === _f ? 'on' : n < _f ? 'feito' : ''}" data-fpasso="${n}" onclick="pdvFicha(${n})"><span class="pdv-fpasso-n" data-n="${n}"></span><span class="pdv-fpasso-l">${_FICHA_INFO[n].t}</span></button></li>`).join('')}
+  </ol>` : `<div class="pdv-fichas-bar">
+    <span style="font-size:12px;color:var(--muted);">Tudo numa tela só.</span>
+    <button type="button" class="pdv-fmodo" onclick="pdvModoFichas(1)">🗂️ Lançar em fichas</button>
   </div>`;
   const _fichasNav = _fichasOn ? `<div class="pdv-fichas-nav">
-    <button type="button" class="btn btn-ghost" data-fprev onclick="pdvFicha(Number(document.querySelector('.pdv-grid').dataset.f)-1)" ${_f === 1 ? 'style="visibility:hidden"' : ''}>← Voltar</button>
-    <button type="button" class="btn btn-primary" data-fnext onclick="pdvFicha(Number(document.querySelector('.pdv-grid').dataset.f)+1)" ${_f === 5 ? 'style="visibility:hidden"' : ''}>Próximo: <span data-fnext-l>${(_FICHAS[_f] || [])[1] || ''}</span> →</button>
+    <button type="button" class="btn btn-ghost pdv-fx-prev" data-fprev onclick="pdvFicha(Number(document.querySelector('.pdv-grid').dataset.f)-1)" ${_f === 1 ? 'style="visibility:hidden"' : ''}>← Voltar</button>
+    <button type="button" class="btn btn-primary pdv-fx-next" data-fnext onclick="pdvFicha(Number(document.querySelector('.pdv-grid').dataset.f)+1)" ${_f === 5 ? 'style="visibility:hidden"' : ''}><span>Continuar<span class="pdv-fx-nl">: <span data-fnext-l>${(_FICHAS[_f] || [])[1] || ''}</span></span></span> →</button>
   </div>` : '';
+  const _fxAbre = _fichasOn ? `<div class="pdv-fx" data-fx="${_f}">${_fichasBar}<div class="pdv-fx-body"><section class="pdv-fx-main">
+    <div class="pdv-fx-head">
+      <div class="pdv-fx-ic" data-fx-ic>${_fi.ic}</div>
+      <div style="min-width:0;">
+        <div class="pdv-fx-k" data-fx-k>Passo ${_f} de 5</div>
+        <h2 class="pdv-fx-t" data-fx-t>${_fi.t}</h2>
+        <p class="pdv-fx-s" data-fx-s>${_fi.s}</p>
+      </div>
+    </div>
+    <div class="pdv-fx-prog"><span data-fx-prog style="width:${_f * 20}%"></span></div>` : _fichasBar;
+  const _fxFecha = _fichasOn ? `${_fichasNav}</section>
+    <aside class="pdv-fx-resumo" data-fx-resumo>${_pdvResumoFxHTML()}</aside>
+  </div></div>` : '';
 
-  return `${_fichasBar}<div class="pdv-grid${_fichasOn ? ' fichas' : ''}" data-f="${_f}">
+  return `${_fxAbre}<div class="pdv-grid${_fichasOn ? ' fichas' : ''}" data-f="${_f}">
 <!-- COLUNA ESQUERDA: Cliente + Carrinho -->
 <div class="pdv-col-esq">
   <div data-ficha="1">${clienteCardHTML}</div>
@@ -1998,33 +2066,138 @@ export function renderPDV(){
   <div style="display:flex;justify-content:space-between;font-size:16px;font-weight:700;color:var(--rose);margin-bottom:12px"><span>Total</span><span>${$c(total)}</span></div>
   <button type="button" class="btn btn-primary" id="btn-fin" onclick="finalizePDV()" style="width:100%;justify-content:center;padding:11px;font-size:13px">\u2705 Finalizar \u2014 ${$c(total)}</button>
 
-  <!-- RASCUNHO (Marcia out/2026): salva 1 pedido pr\u00e9-preenchido pra lan\u00e7ar outro -->
-  <div style="display:flex;gap:6px;margin-top:8px;flex-wrap:wrap;">
-    <button type="button" class="btn btn-ghost" onclick="salvarRascunhoPDV()" style="flex:1;min-width:130px;justify-content:center;padding:9px;font-size:12px;border:1.5px dashed var(--rose-l,#f5c2d4);">\ud83d\udcbe Salvar rascunho</button>
-  </div>
-  <div style="font-size:10.5px;color:var(--muted);margin-top:4px;">Salvar rascunho limpa a tela; o rascunho fica numa abinha lá embaixo (até 2).</div>
+  <!-- RASCUNHO: agora é o botão flutuante 💾 no canto (Marcia 02/dez) -->
 </div>
 </div>
 </div>
-</div>${_fichasNav}${abasRascunhoHTML()}
+</div>${_fxFecha}
+<button type="button" class="pdv-fab" onclick="salvarRascunhoPDV()" title="Salvar rascunho — limpa a tela e guarda o pedido numa abinha (até 2)" aria-label="Salvar rascunho"><span class="pdv-fab-ic">💾</span><span class="pdv-fab-l">Salvar rascunho</span></button>
+${abasRascunhoHTML()}
 <style>
+/* ── modo "Ver tudo" ── */
 .pdv-fichas-bar{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:12px;}
-.pdv-fpasso{border:1.5px solid #E2E8F0;background:#fff;border-radius:999px;padding:7px 12px;font-size:12px;font-weight:700;color:#475569;cursor:pointer;}
-.pdv-fpasso b{display:inline-flex;width:18px;height:18px;border-radius:50%;background:#E2E8F0;color:#334155;align-items:center;justify-content:center;font-size:11px;margin-right:4px;}
-.pdv-fpasso.on{border-color:var(--rose,#b83260);background:#FDF2F8;color:var(--rose,#b83260);} .pdv-fpasso.on b{background:var(--rose,#b83260);color:#fff;}
-.pdv-fpasso.feito b{background:#10B981;color:#fff;}
-.pdv-fmodo{margin-left:auto;border:none;background:none;color:var(--muted);font-size:12px;font-weight:700;cursor:pointer;text-decoration:underline;}
-.pdv-grid.fichas{grid-template-columns:1fr !important;max-width:760px;margin:0 auto;}
+.pdv-fmodo{margin-left:auto;border:1.5px solid var(--border);background:#fff;color:var(--ink2);font-size:12px;font-weight:700;cursor:pointer;border-radius:999px;padding:8px 15px;font-family:inherit;transition:all .2s;}
+.pdv-fmodo:hover{border-color:var(--rose);color:var(--rose);}
+/* ── modo fichas: layout novo (Marcia 02/dez) ── */
+.pdv-fx{max-width:1180px;margin:0 auto;padding-bottom:28px;}
+.pdv-fx-top{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;margin-bottom:14px;flex-wrap:wrap;}
+.pdv-fx-kicker{font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--rose);font-weight:800;}
+.pdv-fx-h1{font-family:'Playfair Display',serif;font-size:27px;color:var(--ink);line-height:1.15;}
+.pdv-fsteps{list-style:none;display:flex;margin:0 0 18px;padding:18px 14px 14px;background:#fff;border:1px solid var(--border);border-radius:20px;box-shadow:var(--shadow);}
+.pdv-fsteps li{flex:1;position:relative;display:flex;justify-content:center;min-width:0;}
+.pdv-fsteps li:not(:first-child)::before{content:'';position:absolute;top:19px;left:calc(-50% + 26px);right:calc(50% + 26px);height:3px;border-radius:3px;background:var(--border);transition:background .3s;}
+.pdv-fsteps li:has(.feito)::before,.pdv-fsteps li:has(.on)::before{background:var(--leaf);}
+.pdv-fpasso{display:flex;flex-direction:column;align-items:center;gap:8px;background:none;border:none;cursor:pointer;padding:0 4px;font-family:inherit;min-width:0;}
+.pdv-fpasso-n{width:40px;height:40px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:15px;background:#fff;border:2px solid var(--border);color:var(--muted);transition:all .25s;position:relative;z-index:1;}
+.pdv-fpasso-n::after{content:attr(data-n);}
+.pdv-fpasso-l{font-size:12.5px;font-weight:700;color:var(--muted);text-align:center;line-height:1.25;}
+.pdv-fpasso:hover .pdv-fpasso-n{border-color:var(--rose);color:var(--rose);}
+.pdv-fpasso.on .pdv-fpasso-n{background:var(--rose);border-color:var(--rose);color:#fff;box-shadow:0 0 0 6px var(--rose-l);}
+.pdv-fpasso.on .pdv-fpasso-l{color:var(--rose);}
+.pdv-fpasso.feito .pdv-fpasso-n{background:var(--leaf);border-color:var(--leaf);color:#fff;}
+.pdv-fpasso.feito .pdv-fpasso-n::after{content:'✓';font-size:17px;}
+.pdv-fpasso.feito .pdv-fpasso-l{color:var(--leaf);}
+.pdv-fx-body{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:20px;align-items:start;}
+.pdv-fx-main{background:#fff;border:1px solid var(--border);border-radius:24px;box-shadow:0 12px 32px rgba(200,115,106,.10);padding:26px 30px 0;min-width:0;}
+.pdv-fx-head{display:flex;gap:16px;align-items:center;}
+.pdv-fx-ic{width:58px;height:58px;border-radius:18px;background:linear-gradient(135deg,var(--petal),var(--rose-l));display:flex;align-items:center;justify-content:center;font-size:28px;flex-shrink:0;}
+.pdv-fx-k{font-size:11px;font-weight:800;letter-spacing:.12em;text-transform:uppercase;color:var(--rose);}
+.pdv-fx-t{font-family:'Playfair Display',serif;font-size:25px;font-weight:700;margin:2px 0 3px;color:var(--ink);line-height:1.2;}
+.pdv-fx-s{font-size:13.5px;color:var(--muted);line-height:1.5;margin:0;}
+.pdv-fx-prog{height:4px;background:var(--petal);border-radius:4px;margin:20px 0 24px;overflow:hidden;}
+.pdv-fx-prog span{display:block;height:100%;background:linear-gradient(90deg,var(--rose),var(--pink-menu,#E8917A));border-radius:4px;transition:width .35s;}
+.pdv-grid.fichas{display:block !important;max-width:none;margin:0;}
 .pdv-grid.fichas [data-ficha]{display:none;}
-.pdv-grid.fichas[data-f="1"] [data-ficha="1"],.pdv-grid.fichas[data-f="2"] [data-ficha="2"],.pdv-grid.fichas[data-f="3"] [data-ficha="3"],.pdv-grid.fichas[data-f="4"] [data-ficha="4"],.pdv-grid.fichas[data-f="5"] [data-ficha="5"]{display:block;}
+.pdv-grid.fichas[data-f="1"] [data-ficha="1"],.pdv-grid.fichas[data-f="2"] [data-ficha="2"],.pdv-grid.fichas[data-f="3"] [data-ficha="3"],.pdv-grid.fichas[data-f="4"] [data-ficha="4"],.pdv-grid.fichas[data-f="5"] [data-ficha="5"]{display:block;animation:pdvFxIn .28s ease;}
 .pdv-grid.fichas[data-f="1"] .pdv-col-dir,.pdv-grid.fichas[data-f="3"] .pdv-col-dir,.pdv-grid.fichas[data-f="2"] .pdv-col-esq,.pdv-grid.fichas[data-f="4"] .pdv-col-esq,.pdv-grid.fichas[data-f="5"] .pdv-col-esq{display:none;}
 .pdv-grid.fichas .pdv-hr-f{display:none;}
-.pdv-fichas-nav{display:flex;justify-content:space-between;gap:8px;max-width:760px;margin:12px auto 0;position:sticky;bottom:8px;z-index:5;}
-.pdv-fichas-nav .btn{padding:11px 18px;font-size:13px;}
-.pdv-rasc-abas{position:fixed;bottom:0;right:16px;z-index:9990;display:flex;gap:6px;}
-.pdv-rasc-aba{display:flex;align-items:center;gap:8px;background:#fff;border:1.5px solid var(--rose,#b83260);border-bottom:none;border-radius:10px 10px 0 0;padding:8px 10px;font-size:12px;font-weight:700;color:var(--rose,#b83260);cursor:pointer;box-shadow:0 -4px 14px rgba(0,0,0,.08);max-width:220px;}
+@keyframes pdvFxIn{from{opacity:0;transform:translateY(6px);}to{opacity:1;transform:none;}}
+/* os cartões antigos viram parte do card grande da ficha */
+.pdv-grid.fichas>.pdv-col-esq>[data-ficha]>.card,.pdv-grid.fichas>.pdv-col-dir>.card{background:none;border:none;box-shadow:none;padding:0;margin:0 0 6px;}
+.pdv-grid.fichas>.pdv-col-dir>.card>.card-title,.pdv-grid.fichas>.pdv-col-esq>[data-ficha="1"]>.card>.card-title{display:none;}
+.pdv-grid.fichas .fg{margin-bottom:16px;}
+.pdv-grid.fichas .fl{font-size:12.5px;font-weight:700;color:var(--ink2);margin-bottom:6px;}
+.pdv-grid.fichas .fi{padding:11px 14px;font-size:14px;border-radius:12px;border:1.5px solid var(--border);background:#FFFCFB;}
+.pdv-grid.fichas .fi:focus{border-color:var(--rose);background:#fff;box-shadow:0 0 0 4px var(--rose-l);}
+.pdv-grid.fichas .fr2,.pdv-grid.fichas .fr3{gap:14px;}
+.pdv-grid.fichas hr{border:none;border-top:1.5px dashed var(--border);margin:20px 0;}
+.pdv-fichas-nav{display:flex;justify-content:space-between;gap:10px;margin:26px -30px 0;padding:16px 30px;border-top:1px solid var(--border);background:#fff;border-radius:0 0 24px 24px;position:sticky;bottom:0;z-index:5;}
+.pdv-fichas-nav .btn{padding:13px 24px;font-size:14px;font-weight:700;border-radius:14px;}
+.pdv-fx-next{box-shadow:0 8px 18px rgba(200,115,106,.35);}
+.pdv-fx-prev{border:1.5px solid var(--border);background:#fff;color:var(--ink2);}
+/* resumo do pedido */
+.pdv-fx-resumo{position:sticky;top:16px;background:#fff;border:1px solid var(--border);border-radius:22px;box-shadow:var(--shadow);overflow:hidden;}
+.pdv-rs-h{padding:16px 18px 13px;background:linear-gradient(135deg,var(--petal),#fff);border-bottom:1px solid var(--border);display:flex;align-items:baseline;justify-content:space-between;gap:8px;}
+.pdv-rs-h b{font-family:'Playfair Display',serif;font-size:17px;color:var(--ink);}
+.pdv-rs-h span{font-size:11px;color:var(--muted);font-weight:700;}
+.pdv-rs-row{display:flex;gap:12px;padding:12px 18px;border:none;border-bottom:1px solid #F5ECEA;cursor:pointer;align-items:flex-start;width:100%;background:none;text-align:left;font-family:inherit;transition:background .15s;}
+.pdv-rs-row:hover{background:var(--cream);}
+.pdv-rs-row.atual{background:var(--petal);box-shadow:inset 3px 0 0 var(--rose);}
+.pdv-rs-ic{width:32px;height:32px;border-radius:10px;background:var(--cream);border:1px solid var(--border);display:flex;align-items:center;justify-content:center;font-size:15px;flex-shrink:0;}
+.pdv-rs-row.ok .pdv-rs-ic{background:var(--leaf-l);border-color:transparent;}
+.pdv-rs-tx{min-width:0;flex:1;}
+.pdv-rs-lb{font-size:10.5px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);font-weight:800;display:flex;justify-content:space-between;gap:6px;}
+.pdv-rs-row.ok .pdv-rs-lb::after{content:'✓';color:var(--leaf);font-size:12px;}
+.pdv-rs-v{font-size:13px;color:var(--ink);font-weight:600;line-height:1.4;overflow-wrap:anywhere;margin-top:1px;}
+.pdv-rs-v small{display:block;font-size:11.5px;color:var(--muted);font-weight:500;}
+.pdv-rs-v.vazio{color:#C4ACA4;font-weight:500;font-style:italic;}
+.pdv-rs-tot{padding:16px 18px 18px;display:flex;justify-content:space-between;align-items:baseline;background:var(--cream);}
+.pdv-rs-tot span{font-size:12px;font-weight:800;text-transform:uppercase;letter-spacing:.08em;color:var(--ink2);}
+.pdv-rs-tot b{font-size:24px;color:var(--rose);font-weight:800;}
+.pdv-rs-mini{display:none;}
+/* botão flutuante "Salvar rascunho" (todas as fichas e no Ver tudo) */
+.pdv-fab{position:fixed;right:24px;bottom:24px;z-index:9995;height:58px;min-width:58px;border-radius:29px;border:none;background:var(--rose);color:#fff;display:flex;align-items:center;justify-content:center;padding:0 16px;box-shadow:0 10px 24px rgba(200,115,106,.45),0 2px 6px rgba(0,0,0,.12);cursor:pointer;font-family:inherit;transition:transform .2s,background .2s,box-shadow .2s;}
+.pdv-fab:hover{transform:translateY(-2px);background:var(--rose-d);box-shadow:0 14px 28px rgba(200,115,106,.5),0 2px 6px rgba(0,0,0,.12);}
+.pdv-fab:active{transform:scale(.96);}
+.pdv-fab-ic{font-size:24px;line-height:1;}
+.pdv-fab-l{max-width:0;opacity:0;overflow:hidden;white-space:nowrap;font-weight:700;font-size:13.5px;transition:max-width .25s,opacity .2s,margin .25s;}
+.pdv-fab:hover .pdv-fab-l,.pdv-fab:focus-visible .pdv-fab-l{max-width:170px;opacity:1;margin-left:9px;}
+/* abinhas dos rascunhos: à esquerda do botão flutuante */
+.pdv-rasc-abas{position:fixed;bottom:0;right:100px;z-index:9990;display:flex;gap:6px;max-width:calc(100vw - 120px);}
+.pdv-rasc-aba{display:flex;align-items:center;gap:8px;background:#fff;border:1.5px solid var(--rose);border-bottom:none;border-radius:12px 12px 0 0;padding:9px 11px;font-size:12px;font-weight:700;color:var(--rose);cursor:pointer;box-shadow:0 -4px 14px rgba(0,0,0,.08);max-width:220px;min-width:0;}
+.pdv-rasc-aba:hover{background:var(--petal);}
 .pdv-rasc-aba span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 .pdv-rasc-aba button{border:none;background:#FEE2E2;color:#991B1B;border-radius:6px;width:20px;height:20px;font-size:11px;cursor:pointer;flex-shrink:0;}
+/* tela média/estreita: resumo vira barra compacta no rodapé */
+@media (max-width:1100px){
+  .pdv-fx-body{grid-template-columns:1fr;}
+  .pdv-fx{padding-bottom:80px;}
+  .pdv-fx-resumo{position:fixed;left:0;right:0;bottom:0;top:auto;border-radius:18px 18px 0 0;border-bottom:none;z-index:9980;box-shadow:0 -8px 24px rgba(0,0,0,.10);}
+  .pdv-fx-resumo .pdv-rs-full{display:none;}
+  .pdv-rs-mini{display:flex;align-items:center;gap:10px;padding:10px 16px;min-height:56px;}
+  .pdv-rs-mini-tx{flex:1;min-width:0;font-size:12.5px;color:var(--ink2);line-height:1.35;}
+  .pdv-rs-mini-tx b{color:var(--ink);display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:13.5px;}
+  .pdv-rs-mini-tot{text-align:right;flex-shrink:0;padding-right:70px;}
+  .pdv-rs-mini-tot small{display:block;font-size:10px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);}
+  .pdv-rs-mini-tot b{font-size:18px;color:var(--rose);font-weight:800;}
+  .pdv-fx ~ .pdv-fab{bottom:6px;right:14px;height:50px;min-width:50px;border-radius:25px;}
+  .pdv-fx ~ .pdv-rasc-abas{bottom:56px;right:auto;left:12px;}
+  .pdv-fichas-nav{position:static;}
+}
+/* celular: a barra de atalhos do app (mob-nav, ~62px) fica embaixo de tudo */
+@media (max-width:768px){
+  .pdv-fx{padding-bottom:140px;}
+  .pdv-fx-resumo{bottom:calc(62px + env(safe-area-inset-bottom));}
+  .pdv-fx ~ .pdv-fab{bottom:calc(68px + env(safe-area-inset-bottom));}
+  .pdv-fx ~ .pdv-rasc-abas{bottom:calc(118px + env(safe-area-inset-bottom));}
+  .pdv-fab{bottom:calc(76px + env(safe-area-inset-bottom));right:14px;}
+  .pdv-rasc-abas{bottom:calc(62px + env(safe-area-inset-bottom));right:80px;left:8px;max-width:none;justify-content:flex-end;}
+  .pdv-fab-l{display:none;}
+  .pdv-fx-top{margin-bottom:10px;}
+  .pdv-fx-h1{font-size:21px;}
+  .pdv-fsteps{padding:14px 6px 12px;border-radius:16px;margin-bottom:12px;}
+  .pdv-fpasso-l{display:none;}
+  .pdv-fpasso-n{width:34px;height:34px;font-size:14px;}
+  .pdv-fsteps li:not(:first-child)::before{top:16px;left:calc(-50% + 22px);right:calc(50% + 22px);}
+  .pdv-fx-main{padding:18px 16px 0;border-radius:18px;}
+  .pdv-fx-ic{width:46px;height:46px;font-size:23px;border-radius:14px;}
+  .pdv-fx-t{font-size:20px;}
+  .pdv-fx-s{font-size:12.5px;}
+  .pdv-fx-prog{margin:14px 0 18px;}
+  .pdv-fichas-nav{margin:20px -16px 0;padding:12px 16px;border-radius:0 0 18px 18px;}
+  .pdv-fichas-nav .btn{flex:1;justify-content:center;padding:12px 10px;font-size:13.5px;}
+  .pdv-fx-nl{display:none;}
+}
 </style>`;
 }
 // Troca de ficha sem re-renderizar (rápido e não perde o que está sendo digitado).
@@ -2038,6 +2211,12 @@ window.pdvFicha = (n) => {
   if (pv) pv.style.visibility = n === 1 ? 'hidden' : 'visible';
   if (nx) nx.style.visibility = n === 5 ? 'hidden' : 'visible';
   if (nl) nl.textContent = NOMES[n + 1] || '';
+  // Cabeçalho da ficha + barra de progresso + resumo lateral
+  const info = _FICHA_INFO[n], set = (sel, v) => { const el = document.querySelector(sel); if (el) el.textContent = v; };
+  set('[data-fx-ic]', info.ic); set('[data-fx-t]', info.t); set('[data-fx-s]', info.s); set('[data-fx-k]', `Passo ${n} de 5`);
+  const pr = document.querySelector('[data-fx-prog]'); if (pr) pr.style.width = (n * 20) + '%';
+  const fx = document.querySelector('.pdv-fx'); if (fx) fx.dataset.fx = String(n);
+  _pdvResumoFxAtualiza();
   window.scrollTo({ top: 0, behavior: 'smooth' });
   setTimeout(() => { const el = g.querySelector(`[data-ficha="${n}"] input:not([type=hidden]):not([disabled]), [data-ficha="${n}"] select, [data-ficha="${n}"] textarea`); if (el && !el.value) try { el.focus({ preventScroll: true }); } catch (_) {} }, 50);
 };
