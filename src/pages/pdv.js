@@ -1052,12 +1052,79 @@ function _pdvResumoFxHTML() {
     <div class="pdv-rs-h"><b>Resumo do pedido</b><span>Passo ${f} de 5</span></div>
     ${linhas.map(([n, ic, lb, v]) => `<button type="button" class="pdv-rs-row${v ? ' ok' : ''}${n === f ? ' atual' : ''}" onclick="pdvFicha(${n})" title="Ir para a ficha ${lb}"><span class="pdv-rs-ic">${ic}</span><span class="pdv-rs-tx"><span class="pdv-rs-lb">${lb}</span><span class="pdv-rs-v${v ? '' : ' vazio'}">${v || vazio[n]}</span></span></button>`).join('')}
     <div class="pdv-rs-tot"><span>Total</span><b>${$c(total)}</b></div>
+    <button type="button" class="pdv-rs-copiar" onclick="pdvCopiarResumo()" ${qtd ? '' : 'disabled'}>📋 Copiar resumo para o cliente</button>
+    <div class="pdv-rs-acoes"><div class="pdv-rs-acoes-h">⚡ Ações rápidas</div>
+      <button type="button" onclick="togglePdvQuickBalcao(true)">🏪 Venda balcão</button>
+      <button type="button" onclick="togglePdvQuickUber(true)">🚗 Retirada Uber</button>
+      <button type="button" disabled title="Em breve">🧾 Orçamento <small>em breve</small></button>
+    </div>
   </div>
   <div class="pdv-rs-mini">
     <div class="pdv-rs-mini-tx"><b>👤 ${esc(quem)}</b>${dataBR ? '📅 ' + dataBR + ' · ' : ''}🛒 ${qtd} ${qtd === 1 ? 'item' : 'itens'}</div>
     <div class="pdv-rs-mini-tot"><small>Total</small><b>${$c(total)}</b></div>
   </div>`;
 }
+// 📋 Resumo do pedido pra mandar ao cliente no WhatsApp (Marcia 02/dez).
+window.pdvCopiarResumo = async () => {
+  const cart = Array.isArray(PDV.cart) ? PDV.cart : [];
+  if (!cart.length) return toast('Carrinho vazio', true);
+  const sub = cart.reduce((s, i) => s + (Number(i.price) || 0) * (Number(i.qty) || 0), 0);
+  const fee = PDV.type === 'Delivery' ? (Number(PDV.deliveryFee) || 0) : 0;
+  const desc = Number(PDV.discount) || 0, acr = Number(PDV.surcharge) || 0;
+  const total = Math.max(0, sub - desc + acr + fee);
+  const brl = (n) => 'R$ ' + (Number(n) || 0).toFixed(2).replace('.', ',');
+  const nome = String(PDV.clientName || '').trim().split(/\s+/)[0];
+  const data = PDV.deliveryDate ? String(PDV.deliveryDate).split('-').reverse().join('/') : '';
+  const turno = PDV.deliveryPeriod === 'Horário específico' && PDV.deliveryTimeFrom ? `entre ${PDV.deliveryTimeFrom}${PDV.deliveryTimeTo ? ' e ' + PDV.deliveryTimeTo : ''}` : (PDV.deliveryPeriod ? 'turno da ' + String(PDV.deliveryPeriod).toLowerCase() : '');
+  const end = [PDV.street, PDV.number, PDV.complement, PDV.neighborhood].filter(Boolean).join(', ');
+  const linhas = [
+    `Olá${nome ? ', ' + nome : ''}! 🌹 Segue o resumo do seu pedido na *Floricultura Laços Eternos*:`, '',
+    '🛒 *Itens*',
+    ...cart.map(i => `• ${Number(i.qty) || 1}x ${i.name || ''} — ${brl((Number(i.price) || 0) * (Number(i.qty) || 1))}`), '',
+    PDV.recipient ? `💐 Para: ${PDV.recipient}` : '',
+    data ? `📅 ${PDV.type === 'Delivery' ? 'Entrega' : 'Retirada'}: ${data}${turno ? ' · ' + turno : ''}` : '',
+    PDV.type === 'Delivery' && end ? `📍 Endereço: ${end}` : '',
+    !PDV.cardBlank && PDV.cardMessage ? `💌 Cartão: "${PDV.cardMessage}"` : '',
+    fee ? `🚚 Taxa de entrega: ${brl(fee)}` : '',
+    desc ? `🎁 Desconto: −${brl(desc)}` : '',
+    `💎 *Total: ${brl(total)}*`,
+    PDV.payment ? `💳 Pagamento: ${PDV.payment}` : '',
+  ].filter((l, i, a) => l !== '' || (a[i - 1] !== '' && i > 0));
+  const txt = linhas.join('\n').replace(/\n{3,}/g, '\n\n').trim();
+  try { await navigator.clipboard.writeText(txt); toast('📋 Resumo copiado — é só colar no WhatsApp do cliente.'); }
+  catch (_) { const t = document.createElement('textarea'); t.value = txt; document.body.appendChild(t); t.select(); try { document.execCommand('copy'); toast('📋 Resumo copiado.'); } catch (e) { toast('Não consegui copiar', true); } t.remove(); }
+};
+// 🖼️ Grade de produtos com foto + filtro por categoria (Marcia 02/dez).
+function _pdvGradeProdutosHTML() {
+  const ativos = (S.products || []).filter(p => p && p.ativo !== false && (p.activeOnSite !== false || p.ativo === true) && !/^arquiv/i.test(String(p.status || '')));
+  const cont = {};
+  for (const p of ativos) for (const c of (Array.isArray(p.categories) ? p.categories : [])) if (c && !/flower friday/i.test(c)) cont[c] = (cont[c] || 0) + 1;
+  const cats = Object.entries(cont).sort((a, b) => b[1] - a[1]).slice(0, 18).map(x => x[0]);
+  const cat = PDV._gradeCat || '';
+  const q = String(PDV._gradeBusca || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  let lista = ativos.filter(p => (!cat || (p.categories || []).includes(cat)) && (!q || String(p.name || p.nome || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').includes(q)));
+  lista = lista.sort((a, b) => (b.destaque ? 1 : 0) - (a.destaque ? 1 : 0) || String(a.name || '').localeCompare(String(b.name || '')));
+  const mostrar = Number(PDV._gradeQtd) || 10;
+  const preco = (p) => { const pr = Number(p.salePrice ?? p.preco ?? p.price ?? 0); const pm = Number(p.promoPrice || 0); const promo = window._fvIsOnPromo ? window._fvIsOnPromo(p) : false; return promo && pm > 0 ? `<s>${$c(pr)}</s> ${$c(pm)}` : $c(pr); };
+  return `<div class="pdv-grade">
+    <div class="pdv-grade-cats">
+      <button type="button" class="${!cat ? 'on' : ''}" onclick="pdvGradeCat('')">Todos</button>
+      ${cats.map(c => `<button type="button" class="${cat === c ? 'on' : ''}" onclick="pdvGradeCat(${JSON.stringify(c).replace(/"/g, '&quot;')})">${esc(c)}</button>`).join('')}
+    </div>
+    <input class="fi pdv-grade-busca" placeholder="🔎 Filtrar a grade pelo nome…" value="${esc(PDV._gradeBusca || '')}" oninput="pdvGradeBusca(this.value)"/>
+    <div class="pdv-grade-lista">${lista.slice(0, mostrar).map(p => `<button type="button" class="pdv-grade-item" onclick="window._fvPdvAddProd && window._fvPdvAddProd('${p._id}')" title="Adicionar ao carrinho">
+        <img src="${productImgUrl(p)}" alt="" loading="lazy"/>
+        <span class="nm">${esc(p.name || p.nome || '')}</span>
+        <span class="pr">${preco(p)}</span><span class="add">+ adicionar</span></button>`).join('') || '<div style="grid-column:1/-1;color:var(--muted);font-size:12px;padding:10px;">Nenhum produto nesse filtro.</div>'}</div>
+    ${lista.length > mostrar ? `<button type="button" class="btn btn-ghost btn-sm" style="margin-top:8px;width:100%;justify-content:center;" onclick="pdvGradeMais()">Ver mais (${lista.length - mostrar})</button>` : ''}
+  </div>`;
+}
+const _gradeRender = () => import('../main.js').then(m => m.render && m.render()).catch(() => {});
+window.pdvGradeCat = (c) => { PDV._gradeCat = c; PDV._gradeQtd = 10; _gradeRender(); };
+let _gradeT = 0;
+window.pdvGradeBusca = (v) => { PDV._gradeBusca = v; PDV._gradeQtd = 10; clearTimeout(_gradeT); _gradeT = setTimeout(() => { _gradeRender().then(() => { const el = document.querySelector('.pdv-grade-busca'); if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); } }); }, 350); };
+window.pdvGradeMais = () => { PDV._gradeQtd = (Number(PDV._gradeQtd) || 10) + 10; _gradeRender(); };
+
 function _pdvResumoFxAtualiza() { try { const el = document.querySelector('[data-fx-resumo]'); if (el) el.innerHTML = _pdvResumoFxHTML(); } catch (_) {} }
 // Atualiza o resumo enquanto preenche (os campos já gravam no PDV pelos eventos do main.js).
 let _fxResumoT = 0;
@@ -1382,6 +1449,7 @@ export function renderPDV(){
 
     <!-- BUSCA DE PRODUTO -->
     ${addProductHTML}
+    ${_pdvGradeProdutosHTML()}
 
     ${PDV.cart.length===0 ? `
       <div style="text-align:center;padding:30px 16px;color:var(--muted);margin-top:10px;">
@@ -1640,7 +1708,7 @@ export function renderPDV(){
 <div class="pdv-col-esq">
   <div data-ficha="1">${clienteCardHTML}</div>
   <div data-ficha="3">${carrinhoHTML}</div>
-  <div data-ficha="1">
+  <div data-ficha="1" class="pdv-so-vertudo">
   <div style="margin-top:12px;background:#ECFDF5;border:1.5px dashed #10B981;border-radius:10px;padding:12px 14px;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
     <div style="font-size:12px;color:#065F46;font-weight:600;line-height:1.3;">⚡ Venda de balcão sem cadastro de cliente?</div>
     <button type="button" onclick="togglePdvQuickBalcao(true)" style="background:#059669;border:none;color:#fff;border-radius:8px;padding:8px 14px;font-size:12px;font-weight:800;cursor:pointer;white-space:nowrap;">Modo Rápido Balcão</button>
@@ -1718,11 +1786,18 @@ export function renderPDV(){
         // Regra de data: 24/06/2026 \u2014 entregas so de manha e tarde (sem Noite)
         const semNoite = dt === '2026-06-24';
         if (semNoite && PDV.deliveryPeriod === 'Noite') PDV.deliveryPeriod = 'Tarde';
+        // Entrega HOJE (Marcia 02/dez): turno que já passou não aparece
+        // (manhã até 12h, tarde até 18h, noite até 20h).
+        const _agoraM = new Date(Date.now() - 4 * 3600e3);
+        const _ehHoje = dt === _agoraM.toISOString().slice(0, 10);
+        const _min = _agoraM.getUTCHours() * 60 + _agoraM.getUTCMinutes();
+        const _passou = { 'Manh\u00E3': _ehHoje && _min >= 12 * 60, 'Tarde': _ehHoje && _min >= 18 * 60, 'Noite': _ehHoje && _min >= 20 * 60, 'Comercial': _ehHoje && _min >= 17 * 60 };
+        if (_passou[PDV.deliveryPeriod]) PDV.deliveryPeriod = ['Manh\u00E3', 'Tarde', 'Noite'].find(t => !_passou[t] && !(t === 'Noite' && semNoite)) || 'Hor\u00E1rio espec\u00EDfico';
         return `<select class="fi" id="pdv-period">
-          <option ${PDV.deliveryPeriod==='Manh\u00E3'?'selected':''}>Manh\u00E3</option>
-          <option ${PDV.deliveryPeriod==='Tarde'?'selected':''}>Tarde</option>
-          ${semNoite ? '' : `<option ${PDV.deliveryPeriod==='Noite'?'selected':''}>Noite</option>`}
-          ${showComercial ? `<option ${PDV.deliveryPeriod==='Comercial'?'selected':''}>Comercial${labelCom ? ' ('+labelCom+')' : ''}</option>` : ''}
+          ${_passou['Manh\u00E3'] ? '' : `<option ${PDV.deliveryPeriod==='Manh\u00E3'?'selected':''}>Manh\u00E3</option>`}
+          ${_passou['Tarde'] ? '' : `<option ${PDV.deliveryPeriod==='Tarde'?'selected':''}>Tarde</option>`}
+          ${semNoite || _passou['Noite'] ? '' : `<option ${PDV.deliveryPeriod==='Noite'?'selected':''}>Noite</option>`}
+          ${showComercial && !_passou['Comercial'] ? `<option ${PDV.deliveryPeriod==='Comercial'?'selected':''}>Comercial${labelCom ? ' ('+labelCom+')' : ''}</option>` : ''}
           <option ${PDV.deliveryPeriod==='Hor\u00E1rio espec\u00EDfico'?'selected':''}>Hor\u00E1rio espec\u00EDfico</option>
           ${(expressLiberada() || PDV.deliveryPeriod==='Express') ? `<option value="Express" ${PDV.deliveryPeriod==='Express'?'selected':''}>\u26A1 Express (2h ap\u00F3s o pagamento)</option>` : ''}
         </select>
@@ -1742,8 +1817,13 @@ export function renderPDV(){
         opts.push(String(h).padStart(2,'0') + ':' + String(m).padStart(2,'0'));
       }
     }
+    // Entrega HOJE: só horários a partir de agora + 30 min (Marcia 02/dez).
+    const _am = new Date(Date.now() - 4 * 3600e3);
+    const _hojeH = (PDV.deliveryDate || '') === _am.toISOString().slice(0, 10);
+    const _minH = _am.getUTCHours() * 60 + _am.getUTCMinutes() + 30;
+    const _ok = (t) => !_hojeH || (Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5))) >= _minH;
     const optHTML = (selected) => '<option value="">--:--</option>' +
-      opts.map(t => `<option value="${t}" ${selected===t?'selected':''}>${t}</option>`).join('');
+      opts.filter(t => _ok(t) || selected === t).map(t => `<option value="${t}" ${selected===t?'selected':''}>${t}</option>`).join('');
     return `
   <div class="fg">
     <label class="fl">Hor\u00E1rio Espec\u00EDfico * <span style="font-size:10px;color:var(--muted)">(ex: Entre 10:00 e 11:00)</span></label>
@@ -2156,6 +2236,28 @@ ${abasRascunhoHTML()}
 .pdv-rasc-abas{position:fixed;bottom:0;right:100px;z-index:9990;display:flex;gap:6px;max-width:calc(100vw - 120px);}
 .pdv-rasc-aba{display:flex;align-items:center;gap:8px;background:#fff;border:1.5px solid var(--rose);border-bottom:none;border-radius:12px 12px 0 0;padding:9px 11px;font-size:12px;font-weight:700;color:var(--rose);cursor:pointer;box-shadow:0 -4px 14px rgba(0,0,0,.08);max-width:220px;min-width:0;}
 .pdv-rasc-aba:hover{background:var(--petal);}
+.pdv-grid.fichas .pdv-so-vertudo{display:none !important;}
+.pdv-rs-copiar{display:block;width:calc(100% - 24px);margin:8px 12px 0;border:1.5px solid var(--rose,#b83260);background:#fff;color:var(--rose,#b83260);border-radius:10px;padding:9px;font-weight:800;font-size:12.5px;cursor:pointer;}
+.pdv-rs-copiar:disabled{opacity:.45;cursor:not-allowed;}
+.pdv-rs-acoes{margin:10px 12px 12px;padding-top:10px;border-top:1px dashed var(--border,#e5e7eb);display:grid;gap:6px;}
+.pdv-rs-acoes-h{font-size:11px;font-weight:800;color:var(--muted);text-transform:uppercase;letter-spacing:.6px;}
+.pdv-rs-acoes button{border:1px solid var(--border,#e5e7eb);background:#fff;border-radius:9px;padding:8px 10px;font-size:12.5px;font-weight:700;text-align:left;cursor:pointer;}
+.pdv-rs-acoes button:hover:not(:disabled){border-color:var(--rose,#b83260);color:var(--rose,#b83260);}
+.pdv-rs-acoes button:disabled{opacity:.55;cursor:not-allowed;} .pdv-rs-acoes small{font-size:10px;font-weight:700;background:#F1F5F9;border-radius:999px;padding:1px 7px;margin-left:4px;}
+.pdv-grade{margin:4px 0 12px;}
+.pdv-grade-cats{display:flex;gap:6px;overflow-x:auto;padding-bottom:6px;scrollbar-width:thin;}
+.pdv-grade-cats button{flex-shrink:0;border:1.5px solid var(--border,#e5e7eb);background:#fff;border-radius:999px;padding:5px 11px;font-size:12px;font-weight:700;color:#475569;cursor:pointer;white-space:nowrap;}
+.pdv-grade-cats button.on{border-color:var(--rose,#b83260);background:#FDF2F8;color:var(--rose,#b83260);}
+.pdv-grade-busca{margin:6px 0 8px;}
+.pdv-grade-lista{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;}
+@media(max-width:900px){.pdv-grade-lista{grid-template-columns:repeat(3,minmax(0,1fr));}}
+@media(max-width:520px){.pdv-grade-lista{grid-template-columns:repeat(2,minmax(0,1fr));}}
+.pdv-grade-item{display:flex;flex-direction:column;align-items:stretch;gap:3px;border:1px solid var(--border,#e5e7eb);background:#fff;border-radius:12px;padding:6px;cursor:pointer;text-align:left;transition:border-color .15s,box-shadow .15s;}
+.pdv-grade-item:hover{border-color:var(--rose,#b83260);box-shadow:0 4px 14px rgba(184,50,96,.12);}
+.pdv-grade-item img{width:100%;aspect-ratio:1/1;object-fit:cover;border-radius:8px;background:#F8FAFC;}
+.pdv-grade-item .nm{font-size:11.5px;font-weight:700;line-height:1.25;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;min-height:2.5em;}
+.pdv-grade-item .pr{font-size:12px;font-weight:800;color:var(--rose,#b83260);} .pdv-grade-item .pr s{color:var(--muted);font-weight:600;font-size:10.5px;}
+.pdv-grade-item .add{font-size:10.5px;font-weight:800;color:#15803D;}
 .pdv-rasc-aba span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 .pdv-rasc-aba button{border:none;background:#FEE2E2;color:#991B1B;border-radius:6px;width:20px;height:20px;font-size:11px;cursor:pointer;flex-shrink:0;}
 /* tela média/estreita: resumo vira barra compacta no rodapé */

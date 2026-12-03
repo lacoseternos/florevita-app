@@ -1714,6 +1714,8 @@ function bindPageActions(){
         if (_kitNovo) abrirKitItens(id, () => render());
       };
 
+      // A grade de produtos do PDV usa a MESMA função (promo, cores, kit) — Marcia 02/dez.
+      window._fvPdvAddProd = (id) => addProdToCart((S.products || []).find(p => String(p._id) === String(id)));
       // Modal simples de seleção de cor
       const showColorPicker = (prod) => {
         const colors = prod.colors || [];
