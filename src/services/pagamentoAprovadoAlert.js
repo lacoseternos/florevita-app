@@ -5,7 +5,7 @@
 // Depois de 5 s o aviso encolhe numa etiqueta no canto; quando ALGUÉM copia a
 // mensagem, o pedido fica marcado (confirmacaoCopiadaEm) e o aviso some de todas.
 import { S } from '../state.js';
-import { PUT } from './api.js';
+import { PUT, GET } from './api.js';
 import { toast } from '../utils/helpers.js';
 
 const PAGO = new Set(['aprovado', 'pago', 'recebido']);
@@ -35,7 +35,12 @@ export function mensagemSistema(o) {
   const nome = String(o.clientName || o.client?.nome || '').trim().split(/\s+/)[0];
   const data = o.scheduledDate ? String(o.scheduledDate).slice(0, 10).split('-').reverse().join('/') : '';
   const per = String(o.scheduledPeriod || '');
-  const horario = /espec/i.test(per) && o.scheduledTime ? `entre ${o.scheduledTime}${o.scheduledTimeEnd ? ' e ' + o.scheduledTimeEnd : ''}` : (per ? 'turno da ' + per.toLowerCase() : '');
+  // Intervalo do horário (Marcia 03/dez): turno com o horário de cada um.
+  const FAIXA = { 'manhã': 'das 08h às 12h', 'manha': 'das 08h às 12h', 'tarde': 'das 12h30 às 18h', 'noite': 'das 18h às 20h', 'comercial': 'das 08h às 17h' };
+  const horario = /espec/i.test(per) && o.scheduledTime ? `entre ${o.scheduledTime}${o.scheduledTimeEnd ? ' e ' + o.scheduledTimeEnd : ''}`
+    : /express/i.test(per) ? 'Express (até 2h após o pagamento)'
+    : (per ? `turno da ${per.toLowerCase()}${FAIXA[per.toLowerCase()] ? ' (' + FAIXA[per.toLowerCase()] + ')' : ''}` : '');
+  const vendedora = String(o.vendedorNome || o.createdByName || o.criadoPorNome || '').trim().split(/\s+/)[0];
   const ehEntrega = !/retir/i.test(String(o.type || o.tipo || ''));
   const end = [o.deliveryStreet, o.deliveryNumber, o.deliveryComplement, o.deliveryNeighborhood].filter(Boolean).join(', ');
   const itens = (o.items || []).map(i => `${Number(i.qty) || 1}x ${i.name || ''}`);
@@ -47,7 +52,7 @@ export function mensagemSistema(o) {
     data ? `📅 ${ehEntrega ? 'Entrega' : 'Retirada'}: ${data}${horario ? ' · ' + horario : ''}` : '',
     ehEntrega && end ? `📍 ${end}` : '',
     `💎 Total: ${brl(o.total)}`, '',
-    'Qualquer dúvida, é só chamar por aqui. Obrigada pela preferência! 💖',
+    `Qualquer dúvida, estou à sua disposição${vendedora ? ', me chamo ' + vendedora : ''} ☺️🌹`,
   ].filter((l, i, a) => !(l === '' && (i === 0 || a[i - 1] === ''))).join('\n').trim();
 }
 
@@ -83,7 +88,8 @@ function _card(o) {
   el.querySelector('[data-x]').onclick = () => { _fechar(id); el.remove(); };
   el.querySelector('[data-tel]').onclick = async () => { if (await _copiar(tel)) toast('📋 Número copiado'); };
   el.querySelector('[data-msg]').onclick = async () => {
-    if (!(await _copiar(mensagemSistema(o)))) return toast('Não consegui copiar', true);
+    let full = o; try { const r = await GET('/orders/' + id); if (r && r._id) full = { ...o, ...r }; } catch (_) {}
+    if (!(await _copiar(mensagemSistema(full)))) return toast('Não consegui copiar', true);
     toast('✅ Mensagem copiada — cole na conversa do cliente.');
     el.remove(); _fechar(id);
     try {
