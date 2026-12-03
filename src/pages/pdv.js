@@ -1091,12 +1091,14 @@ window.pdvCopiarResumo = async () => {
 };
 // 🖼️ Grade de produtos com foto + filtro por categoria (Marcia 02/dez).
 function _pdvGradeProdutosHTML() {
+  // Balcão e Uber continuam com a busca simples de antes (Marcia 02/dez).
+  if (PDV._quickBalcao || PDV._quickUber) return '';
   const ativos = (S.products || []).filter(p => p && p.ativo !== false && (p.activeOnSite !== false || p.ativo === true) && !/^arquiv/i.test(String(p.status || '')));
   const cont = {};
   for (const p of ativos) for (const c of (Array.isArray(p.categories) ? p.categories : [])) if (c && !/flower friday/i.test(c)) cont[c] = (cont[c] || 0) + 1;
   const cats = Object.entries(cont).sort((a, b) => b[1] - a[1]).slice(0, 18).map(x => x[0]);
   const cat = PDV._gradeCat || '';
-  const q = String(PDV._gradeBusca || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  const q = ''; // a busca por nome é o campo 'Buscar produto' acima (Marcia 02/dez)
   let lista = ativos.filter(p => (!cat || (p.categories || []).includes(cat)) && (!q || String(p.name || p.nome || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').includes(q)));
   lista = lista.sort((a, b) => (b.destaque ? 1 : 0) - (a.destaque ? 1 : 0) || String(a.name || '').localeCompare(String(b.name || '')));
   const mostrar = Number(PDV._gradeQtd) || 10;
@@ -1106,7 +1108,6 @@ function _pdvGradeProdutosHTML() {
       <button type="button" class="${!cat ? 'on' : ''}" onclick="pdvGradeCat('')">Todos</button>
       ${cats.map(c => `<button type="button" class="${cat === c ? 'on' : ''}" onclick="pdvGradeCat(${JSON.stringify(c).replace(/"/g, '&quot;')})">${esc(c)}</button>`).join('')}
     </div>
-    <input class="fi pdv-grade-busca" placeholder="🔎 Filtrar a grade pelo nome…" value="${esc(PDV._gradeBusca || '')}" oninput="pdvGradeBusca(this.value)"/>
     <div class="pdv-grade-lista">${lista.slice(0, mostrar).map(p => `<button type="button" class="pdv-grade-item" onclick="window._fvPdvAddProd && window._fvPdvAddProd('${p._id}')" title="Adicionar ao carrinho">
         <img src="${productImgUrl(p)}" alt="" loading="lazy"/>
         <span class="nm">${esc(p.name || p.nome || '')}</span>
@@ -2315,7 +2316,7 @@ window.pdvFicha = (n) => {
   const fx = document.querySelector('.pdv-fx'); if (fx) fx.dataset.fx = String(n);
   _pdvResumoFxAtualiza();
   window.scrollTo({ top: 0, behavior: 'smooth' });
-  setTimeout(() => { const el = g.querySelector(`[data-ficha="${n}"] input:not([type=hidden]):not([disabled]), [data-ficha="${n}"] select, [data-ficha="${n}"] textarea`); if (el && !el.value) try { el.focus({ preventScroll: true }); } catch (_) {} }, 50);
+  setTimeout(() => { const el = g.querySelector(`[data-ficha="${n}"] input:not([type=hidden]):not([disabled]), [data-ficha="${n}"] select, [data-ficha="${n}"] textarea`); if (n !== 3 && el && !el.value) try { el.focus({ preventScroll: true }); } catch (_) {} }, 50); // Produtos: mostra a grade primeiro, sem abrir a busca
 };
 window.pdvModoFichas = (on) => { try { localStorage.setItem('fv_pdv_fichas', on ? '1' : '0'); } catch (_) {} _rerender(); };
 
