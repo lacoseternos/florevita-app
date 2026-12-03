@@ -45,6 +45,8 @@ function _dadosEntrega(o) {
   return { data, horario, ehEntrega, end };
 }
 // Pedido do SITE (Marcia 03/dez): mensagem de boas-vindas — o cliente ainda não falou com a gente.
+// Frase da foto (Marcia 03/dez) — vale pros dois modelos.
+const _fraseFoto = (ehEntrega) => `📸 Assim que o seu pedido ficar pronto, vamos te enviar uma foto por aqui para você conferir cada detalhe antes de ele ${ehEntrega ? 'sair para a entrega' : 'ficar disponível para retirada'} 💚`;
 export function mensagemSite(o, atendente = '') {
   const nome = String(o.clientName || o.client?.nome || '').trim().split(/\s+/)[0];
   const { data, horario, ehEntrega, end } = _dadosEntrega(o);
@@ -59,8 +61,8 @@ export function mensagemSite(o, atendente = '') {
     data ? `📅 ${ehEntrega ? 'Entrega' : 'Retirada'}: ${data}${horario ? ' · ' + horario : ''}` : '',
     ehEntrega && end ? `📍 ${end}` : '',
     ehEntrega ? (fee > 0 ? `🚚 Taxa de entrega: ${brl(fee)}` : '🚚 Entrega grátis') : '',
-    `💎 Total pago: ${brl(o.total)}`, '',
-    'Assim que estiver pronto, enviaremos uma foto para você ver como ficou antes de seguir para a entrega 📸', '',
+    `💰 Total pago: ${brl(o.total)}`, '',
+    _fraseFoto(ehEntrega), '',
     `Qualquer dúvida, é só responder por aqui${atendente ? ' — me chamo ' + atendente : ''} ☺️🌹`,
   ].filter((l, i, a) => !(l === '' && (i === 0 || a[i - 1] === ''))).join('\n').trim();
 }
@@ -84,7 +86,8 @@ export function mensagemSistema(o) {
     o.recipient ? `💐 Para: ${o.recipient}` : '',
     data ? `📅 ${ehEntrega ? 'Entrega' : 'Retirada'}: ${data}${horario ? ' · ' + horario : ''}` : '',
     ehEntrega && end ? `📍 ${end}` : '',
-    `💎 Total: ${brl(o.total)}`, '',
+    `💰 Total: ${brl(o.total)}`, '',
+    _fraseFoto(ehEntrega), '',
     `Qualquer dúvida, estou à sua disposição${vendedora ? ', me chamo ' + vendedora : ''} ☺️🌹`,
   ].filter((l, i, a) => !(l === '' && (i === 0 || a[i - 1] === ''))).join('\n').trim();
 }
