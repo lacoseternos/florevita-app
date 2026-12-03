@@ -1073,24 +1073,19 @@ window.pdvCopiarResumo = async () => {
   const desc = Number(PDV.discount) || 0, acr = Number(PDV.surcharge) || 0;
   const total = Math.max(0, sub - desc + acr + fee);
   const brl = (n) => 'R$ ' + (Number(n) || 0).toFixed(2).replace('.', ',');
-  const nome = String(PDV.clientName || '').trim().split(/\s+/)[0];
-  const data = PDV.deliveryDate ? String(PDV.deliveryDate).split('-').reverse().join('/') : '';
-  const turno = PDV.deliveryPeriod === 'Horário específico' && PDV.deliveryTimeFrom ? `entre ${PDV.deliveryTimeFrom}${PDV.deliveryTimeTo ? ' e ' + PDV.deliveryTimeTo : ''}` : (PDV.deliveryPeriod ? 'turno da ' + String(PDV.deliveryPeriod).toLowerCase() : '');
-  const end = [PDV.street, PDV.number, PDV.complement, PDV.neighborhood].filter(Boolean).join(', ');
+  // Modelo /pedido da Marcia (02/dez).
+  const rs = (n) => 'R$' + (Number(n) || 0).toFixed(2).replace('.', ',');
   const linhas = [
-    `Olá${nome ? ', ' + nome : ''}! 🌹 Segue o resumo do seu pedido na *Floricultura Laços Eternos*:`, '',
-    '🛒 *Itens*',
-    ...cart.map(i => `• ${Number(i.qty) || 1}x ${i.name || ''} — ${brl((Number(i.price) || 0) * (Number(i.qty) || 1))}`), '',
-    PDV.recipient ? `💐 Para: ${PDV.recipient}` : '',
-    data ? `📅 ${PDV.type === 'Delivery' ? 'Entrega' : 'Retirada'}: ${data}${turno ? ' · ' + turno : ''}` : '',
-    PDV.type === 'Delivery' && end ? `📍 Endereço: ${end}` : '',
-    !PDV.cardBlank && PDV.cardMessage ? `💌 Cartão: "${PDV.cardMessage}"` : '',
-    fee ? `🚚 Taxa de entrega: ${brl(fee)}` : '',
-    desc ? `🎁 Desconto: −${brl(desc)}` : '',
-    `💎 *Total: ${brl(total)}*`,
-    PDV.payment ? `💳 Pagamento: ${PDV.payment}` : '',
-  ].filter((l, i, a) => l !== '' || (a[i - 1] !== '' && i > 0));
-  const txt = linhas.join('\n').replace(/\n{3,}/g, '\n\n').trim();
+    'Aqui estão os detalhes do seu pedido:', '',
+    ...cart.map(i => `${Number(i.qty) || 1}x ${i.name || ''} (${rs((Number(i.price) || 0) * (Number(i.qty) || 1))})`),
+    ...(fee ? [`Taxa de entrega (${rs(fee)})`] : []),
+    ...(desc ? [`Desconto (-${rs(desc)})`] : []),
+    ...(acr ? [`Acréscimo (${rs(acr)})`] : []),
+    '', `Valor Total: ${rs(total)}`, '',
+    'Tudo certo? 😊🌹', 'Aguardo sua confirmação para finalizarmos!', '',
+    'Formas de pagamento:', 'Pix | Cartão de Credito via Link | Crediário Bemol',
+  ];
+  const txt = linhas.join('\n');
   try { await navigator.clipboard.writeText(txt); toast('📋 Resumo copiado — é só colar no WhatsApp do cliente.'); }
   catch (_) { const t = document.createElement('textarea'); t.value = txt; document.body.appendChild(t); t.select(); try { document.execCommand('copy'); toast('📋 Resumo copiado.'); } catch (e) { toast('Não consegui copiar', true); } t.remove(); }
 };
