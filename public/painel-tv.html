@@ -1083,7 +1083,7 @@ async function loadLoja(){
   } catch(_){}
 }
 // 🎄 Meta Natal: % da meta agressiva acumulada até 24/12 12h (sem R$). A marquinha
-// branca é onde o planejado diz que deveríamos estar até ontem.
+// branca é a meta acumulada até hoje (igual ao relatório de Metas).
 function renderNatal(n){
   const box=document.getElementById('k-natal-box'); if(!box) return;
   if(!n){ box.style.display='none'; return; }

@@ -675,7 +675,7 @@ function _natalHTML(n) {
     </div>
     <div style="position:relative;height:12px;border-radius:8px;background:#E2E8F0;margin-top:8px;overflow:hidden;">
       <div style="position:absolute;inset:0 auto 0 0;width:${Math.min(100, pct)}%;background:linear-gradient(90deg,#22C55E,#EAB308);border-radius:8px;"></div>
-      ${n.encerrada ? '' : `<div title="Onde deveríamos estar até ontem" style="position:absolute;top:0;bottom:0;left:${rit}%;width:3px;background:#1E293B;opacity:.7;"></div>`}
+      ${n.encerrada ? '' : `<div title="Meta acumulada até hoje (mesma do relatório)" style="position:absolute;top:0;bottom:0;left:${rit}%;width:3px;background:#1E293B;opacity:.7;"></div>`}
     </div>
     <div style="font-size:12px;font-weight:700;margin-top:6px;color:${n.batida || noRitmo ? '#166534' : '#B45309'};">${txt}</div>
   </div>`;
