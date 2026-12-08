@@ -1,7 +1,7 @@
 // ── PDV (Ponto de Venda) ─────────────────────────────────────
 import { S, PDV, DELIVERY_FEES, BAIRROS_MANAUS, resetPDV } from '../state.js';
 import { $c, emoji, esc, ini, productImgUrl } from '../utils/formatters.js';
-import { POST, PATCH, GET } from '../services/api.js';
+import { POST, PATCH, GET, DELETE } from '../services/api.js';
 import { toast, setPage, logActivity as _logActivity, getActivities as _getActivities } from '../utils/helpers.js';
 import { can, findColab } from '../services/auth.js';
 import { invalidateCache } from '../services/cache.js';
@@ -132,64 +132,144 @@ window.pdvFFAddChoco = (id) => {
   import('../main.js').then(m => m.render()).catch(() => {});
 };
 
-// Até 2 rascunhos (Marcia 02/dez): salvar limpa o PDV e o rascunho vira uma
-// abinha no canto de baixo; clicar troca de lugar com o que está na tela.
+// ── RASCUNHOS COMPARTILHADOS (Marcia 08/dez) ─────────────────
+// Ficam no servidor: cada atendente salva UM por vez, todas veem as
+// abinhas e qualquer uma recupera (ao recuperar, sai da lista das outras).
+// Rascunhos antigos guardados só neste computador continuam aparecendo
+// ("neste PC") até serem abertos ou descartados.
 const _RASCUNHOS_KEY = 'fv_pdv_rascunhos';
-const _MAX_RASC = 2;
 function _lerRascunhos() {
   try {
     let l = JSON.parse(localStorage.getItem(_RASCUNHOS_KEY) || '[]');
     if (!Array.isArray(l)) l = [];
     const velho = localStorage.getItem(_RASCUNHO_KEY); // formato antigo (1 só)
-    if (velho) { try { const v = JSON.parse(velho); if (v) l.push({ ...v, _id: 'r' + Date.now().toString(36) }); } catch (_) {} localStorage.removeItem(_RASCUNHO_KEY); localStorage.setItem(_RASCUNHOS_KEY, JSON.stringify(l.slice(0, _MAX_RASC))); }
-    return l.slice(0, _MAX_RASC);
+    if (velho) { try { const v = JSON.parse(velho); if (v) l.push({ ...v, _id: 'r' + Date.now().toString(36) }); } catch (_) {} localStorage.removeItem(_RASCUNHO_KEY); localStorage.setItem(_RASCUNHOS_KEY, JSON.stringify(l)); }
+    return l;
   } catch (_) { return []; }
 }
-function _gravarRascunhos(l) { try { localStorage.setItem(_RASCUNHOS_KEY, JSON.stringify(l.slice(0, _MAX_RASC))); } catch (_) { toast('Não consegui salvar o rascunho (armazenamento cheio?).', true); } }
+function _gravarRascunhos(l) { try { localStorage.setItem(_RASCUNHOS_KEY, JSON.stringify(l)); } catch (_) {} }
 const _pdvTemConteudo = () => !!((PDV.cart || []).length || PDV.clientName || PDV.recipient || PDV.clientPhone);
-function _snapPDV() { const snap = {}; Object.keys(PDV).forEach(k => { if (!_RASCUNHO_SKIP.has(k)) snap[k] = PDV[k]; }); snap._savedAt = new Date().toISOString(); snap._id = 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5); return JSON.parse(JSON.stringify(snap)); }
+function _snapPDV() { const snap = {}; Object.keys(PDV).forEach(k => { if (!_RASCUNHO_SKIP.has(k)) snap[k] = PDV[k]; }); snap._savedAt = new Date().toISOString(); return JSON.parse(JSON.stringify(snap)); }
 function _resumoDe(r) {
   const qtd = Array.isArray(r.cart) ? r.cart.reduce((s, i) => s + (Number(i.qty) || 0), 0) : 0;
-  return { quem: String(r.clientName || r.recipient || 'sem cliente').split(' ').slice(0, 2).join(' '), qtd };
+  const total = Array.isArray(r.cart) ? r.cart.reduce((s, i) => s + (Number(i.price) || 0) * (Number(i.qty) || 1), 0) : 0;
+  return { quem: String(r.clientName || r.recipient || 'sem cliente').split(' ').slice(0, 2).join(' '), qtd, total };
 }
 const _rerender = () => import('../main.js').then(m => m.render && m.render()).catch(() => {});
-export function temRascunhoPDV() { return _lerRascunhos().length > 0; }
-export function abasRascunhoHTML() {
-  const l = _lerRascunhos();
-  if (!l.length) return '';
-  return `<div class="pdv-rasc-abas">${l.map(r => { const x = _resumoDe(r); return `<div class="pdv-rasc-aba" onclick="abrirRascunhoPDV('${r._id}')" title="Abrir este rascunho (o pedido da tela vira rascunho no lugar dele)">
-      <span>📝 ${esc(x.quem)} · ${x.qtd} ${x.qtd === 1 ? 'item' : 'itens'}</span>
-      <button type="button" onclick="event.stopPropagation();descartarRascunhoPDV('${r._id}')" title="Descartar">✕</button></div>`; }).join('')}</div>`;
+const _meuId = () => String(S.user?._id || S.user?.id || '');
+
+let _rasc = { lista: [], em: 0, carregando: false, sig: '' };
+export async function atualizarRascunhosPDV(forcar) {
+  if (_rasc.carregando || (!forcar && Date.now() - _rasc.em < 20000)) return;
+  _rasc.carregando = true;
+  try {
+    const l = await GET('/pdv-rascunhos');
+    const lista = Array.isArray(l) ? l : [];
+    const sig = lista.map(r => r._id + ':' + r.updatedAt).join('|');
+    const mudou = sig !== _rasc.sig;
+    _rasc = { lista, em: Date.now(), carregando: false, sig };
+    if (mudou && S.page === 'pdv') _rerender();
+  } catch (_) { _rasc.carregando = false; _rasc.em = Date.now(); }
 }
-window.abrirRascunhoPDV = (id) => {
-  const l = _lerRascunhos(); const i = l.findIndex(r => r._id === id); if (i < 0) return;
-  const snap = l[i];
-  // Troca de lugar: o pedido da tela vira rascunho (se tiver algo), o rascunho vem pra tela.
-  if (_pdvTemConteudo()) l[i] = _snapPDV(); else l.splice(i, 1);
-  _gravarRascunhos(l);
+export function temRascunhoPDV() { return _rasc.lista.length > 0 || _lerRascunhos().length > 0; }
+export function abasRascunhoHTML() {
+  atualizarRascunhosPDV(false);
+  const srv = _rasc.lista, loc = _lerRascunhos();
+  if (!srv.length && !loc.length) return '';
+  const aba = (onAbrir, onDesc, txt, dica) => `<div class="pdv-rasc-aba" onclick="${onAbrir}" title="${esc(dica)}">
+      <span>${txt}</span>
+      <button type="button" onclick="event.stopPropagation();${onDesc}" title="Descartar">✕</button></div>`;
+  return `<div class="pdv-rasc-abas">${srv.map(r => {
+    const meu = r.userId === _meuId(); const x = r.resumo || {};
+    return aba(`abrirRascunhoPDV('${r._id}')`, `descartarRascunhoPDV('${r._id}')`,
+      `📝 ${esc(x.quem || 'sem cliente')} · ${x.qtd || 0} ${x.qtd === 1 ? 'item' : 'itens'} · <b>${meu ? 'seu' : esc(String(r.userName || '').split(' ')[0] || '—')}</b>`,
+      `Rascunho de ${r.userName || '—'} — clique para recuperar`);
+  }).join('')}${loc.map(r => { const x = _resumoDe(r); return aba(`abrirRascunhoLocalPDV('${r._id}')`, `descartarRascunhoLocalPDV('${r._id}')`,
+      `📝 ${esc(x.quem)} · ${x.qtd} ${x.qtd === 1 ? 'item' : 'itens'} · <b>neste PC</b>`, 'Rascunho antigo guardado só neste computador'); }).join('')}</div>`;
+}
+
+// Salva o pedido da tela no servidor como rascunho de quem está logada.
+async function _salvarNoServidor() {
+  const snap = _snapPDV(); const x = _resumoDe(snap);
+  await POST('/pdv-rascunhos', { dados: snap, resumo: x });
+}
+function _aplicarNaTela(dados) {
   resetPDV();
-  Object.keys(snap).forEach(k => { if (k !== '_savedAt' && k !== '_id' && !_RASCUNHO_SKIP.has(k)) PDV[k] = snap[k]; });
+  Object.keys(dados || {}).forEach(k => { if (k !== '_savedAt' && k !== '_id' && !_RASCUNHO_SKIP.has(k)) PDV[k] = dados[k]; });
   PDV._ficha = 1;
-  toast('📋 Rascunho aberto.');
+}
+// Antes de trazer um rascunho pra tela: o que está na tela vira o seu rascunho.
+async function _liberarTela() {
+  if (!_pdvTemConteudo()) return true;
+  try { await _salvarNoServidor(); return true; }
+  catch (e) {
+    toast(e.status === 409 ? 'Você já tem um rascunho salvo e o pedido da tela não cabe em outro. Finalize ou descarte um deles antes.' : ('Não consegui guardar o pedido da tela: ' + e.message), true);
+    return false;
+  }
+}
+let _ocupado = false;
+window.abrirRascunhoPDV = async (id) => {
+  if (_ocupado) return; _ocupado = true;
+  try {
+    const r = _rasc.lista.find(x => x._id === id);
+    if (r && r.userId !== _meuId() && !confirm(`Recuperar o rascunho de ${r.userName || 'outra atendente'} (${r.resumo?.quem || 'sem cliente'})? Ele sai da lista dela e vem para a sua tela.`)) return;
+    if (!(await _liberarTela())) return;
+    let doc;
+    try { doc = await POST('/pdv-rascunhos/' + id + '/recuperar', {}); }
+    catch (e) { toast(e.message, true); await atualizarRascunhosPDV(true); return; }
+    _aplicarNaTela(doc.dados);
+    toast('📋 Rascunho recuperado.');
+    await atualizarRascunhosPDV(true);
+    _rerender();
+  } finally { _ocupado = false; }
+};
+window.abrirRascunhoLocalPDV = async (id) => {
+  if (_ocupado) return; _ocupado = true;
+  try {
+    const l = _lerRascunhos(); const snap = l.find(r => r._id === id); if (!snap) return;
+    if (!(await _liberarTela())) return;
+    _gravarRascunhos(l.filter(r => r._id !== id));
+    _aplicarNaTela(snap);
+    toast('📋 Rascunho aberto.');
+    await atualizarRascunhosPDV(true);
+    _rerender();
+  } finally { _ocupado = false; }
+};
+window.descartarRascunhoLocalPDV = (id) => {
+  const l = _lerRascunhos(); const r = l.find(x => x._id === id); if (!r) return;
+  const x = _resumoDe(r);
+  if (!confirm(`Descartar o rascunho de ${x.quem} (${x.qtd} ${x.qtd === 1 ? 'item' : 'itens'})?`)) return;
+  _gravarRascunhos(l.filter(y => y._id !== id));
+  toast('Rascunho descartado.');
   _rerender();
 };
 
-export function salvarRascunhoPDV() {
+export async function salvarRascunhoPDV() {
   if (!_pdvTemConteudo()) { toast('Nada pra salvar — o PDV está vazio.', true); return; }
-  const l = _lerRascunhos();
-  if (l.length >= _MAX_RASC) { toast('Já tem 2 rascunhos salvos — finalize ou descarte um (abinhas lá embaixo).', true); return; }
-  l.push(_snapPDV()); _gravarRascunhos(l);
-  resetPDV(); PDV._ficha = 1;
-  toast('💾 Rascunho salvo lá embaixo — o PDV está livre pro próximo pedido.');
-  _rerender();
+  if (_ocupado) return; _ocupado = true;
+  try {
+    await _salvarNoServidor();
+    resetPDV(); PDV._ficha = 1;
+    toast('💾 Rascunho salvo — aparece lá embaixo para todas as atendentes. O PDV está livre pro próximo pedido.');
+    await atualizarRascunhosPDV(true);
+    _rerender();
+  } catch (e) {
+    toast(e.status === 409 ? 'Você já tem um rascunho salvo. Finalize ou descarte o seu antes de salvar outro.' : ('Não consegui salvar o rascunho: ' + e.message), true);
+  } finally { _ocupado = false; }
 }
-export function carregarRascunhoPDV() { const l = _lerRascunhos(); if (l.length) window.abrirRascunhoPDV(l[l.length - 1]._id); else toast('Nenhum rascunho salvo.', true); }
-export function descartarRascunhoPDV(id) {
-  const l = _lerRascunhos(); const r = id ? l.find(x => x._id === id) : l[l.length - 1]; if (!r) return;
-  const x = _resumoDe(r);
-  if (!confirm(`Descartar o rascunho de ${x.quem} (${x.qtd} ${x.qtd === 1 ? 'item' : 'itens'})?`)) return;
-  _gravarRascunhos(l.filter(y => y._id !== r._id));
-  toast('Rascunho descartado.');
+export function carregarRascunhoPDV() {
+  const meu = _rasc.lista.find(r => r.userId === _meuId());
+  if (meu) return window.abrirRascunhoPDV(meu._id);
+  const l = _lerRascunhos(); if (l.length) return window.abrirRascunhoLocalPDV(l[l.length - 1]._id);
+  toast('Nenhum rascunho seu salvo.', true);
+}
+export async function descartarRascunhoPDV(id) {
+  const r = _rasc.lista.find(x => x._id === id) || (!id && _rasc.lista.find(x => x.userId === _meuId()));
+  if (!r) return;
+  if (!confirm(`Descartar o rascunho de ${r.resumo?.quem || 'sem cliente'} (salvo por ${r.userName || '—'})?`)) return;
+  try { await DELETE('/pdv-rascunhos/' + r._id); toast('Rascunho descartado.'); }
+  catch (e) { toast(e.message, true); }
+  await atualizarRascunhosPDV(true);
   _rerender();
 }
 
@@ -2171,7 +2251,7 @@ export function renderPDV(){
 </div>
 </div>
 </div>${_fxFecha}
-<button type="button" class="pdv-fab" onclick="salvarRascunhoPDV()" title="Salvar rascunho — limpa a tela e guarda o pedido numa abinha (até 2)" aria-label="Salvar rascunho"><span class="pdv-fab-ic">💾</span><span class="pdv-fab-l">Salvar rascunho</span></button>
+<button type="button" class="pdv-fab" onclick="salvarRascunhoPDV()" title="Salvar rascunho — limpa a tela e guarda o pedido numa abinha que todas as atendentes veem (1 por pessoa)" aria-label="Salvar rascunho"><span class="pdv-fab-ic">💾</span><span class="pdv-fab-l">Salvar rascunho</span></button>
 ${abasRascunhoHTML()}
 <style>
 /* ── modo "Ver tudo" ── */

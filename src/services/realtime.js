@@ -196,6 +196,10 @@ export function startRealtime() {
 
   // ── ⚡ Meta Relâmpago criada/editada → o card flutuante aparece na hora ──
   // (o countdown e o progresso seguem no poll do próprio widget).
+  // ── 📝 Rascunhos do PDV compartilhados (Marcia 08/dez): alguém salvou/recuperou ──
+  _es.addEventListener('pdv-rascunho:atualizado', () => {
+    import('../pages/pdv.js').then(m => m.atualizarRascunhosPDV?.(true)).catch(() => {});
+  });
   // ── ⚡ Entrega Express liberada/pausada pela expedição → aviso na hora ──
   _es.addEventListener('express:status', (e) => {
     let v = {}; try { v = JSON.parse(e.data || '{}'); } catch (_) {}
