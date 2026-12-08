@@ -43,7 +43,7 @@ const _lancadoPor = (o) => {
 // Marcia (30/out/2026).
 const _normNome = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').trim();
 // ── RECUPERAÇÃO DE CLIENTES: SITE E WHATSAPP (Marcia 04/nov/2026) ──
-// Pedido sem pagamento há mais de 30 min, dos últimos 7 dias, de cliente que não
+// Pedido sem pagamento há mais de 10 min, dos últimos 7 dias, de cliente que não
 // pagou outro pedido depois e com entrega ainda possível. Por cliente, só o mais
 // recente. No WhatsApp, só pedido em aberto que depende de pagamento online:
 // cancelado pela equipe, pagar na entrega ou na retirada e dinheiro ficam de fora.
@@ -84,10 +84,12 @@ export function pedidosParaResgate(orders, agora = Date.now()) {
     const f = _foneResg(o), t = +new Date(o.createdAt);
     if (!f || _pagoResg(o) || !_podeRecuperar(o)) continue;
     // Data de entrega já passou: ainda vale chamar (dá pra reagendar), por até 7 dias.
-    if (agora - t < 30 * 60000 || agora - t > 7 * 864e5 || (pagoDepois[f] || 0) >= t) continue;
+    // Marcia (08/dez): entra com 10 min sem pagamento (antes eram 30).
+    if (agora - t < 10 * 60000 || agora - t > 7 * 864e5 || (pagoDepois[f] || 0) >= t) continue;
     if (!ultimo.has(f) || +new Date(ultimo.get(f).createdAt) < t) ultimo.set(f, o);
   }
-  return new Set([...ultimo.values()].map(o => String(o._id)));
+  // Marcia (08/dez): mensagem copiada = cliente já chamado → sai da lista.
+  return new Set([...ultimo.values()].filter(o => !o.resgateChamadoEm).map(o => String(o._id)));
 }
 // Pedidos da Flower Friday sem pagamento (15 min+), 1 por cliente, entrega ainda possível.
 export function pedidosParaResgateFF(orders, agora = Date.now()) {
