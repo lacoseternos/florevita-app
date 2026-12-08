@@ -6158,7 +6158,8 @@ async function init(){
     import('./services/serverClock.js').then(m => m.syncServerClock()).catch(()=>{});
     // Alertas de pagamento pendente (canto da tela) — religados (Marcia 03/dez);
     // admin/gerente têm "Fechar todas".
-    import('./services/paymentAlerts.js').then(m => m.startPaymentAlerts?.()).catch(()=>{});
+    // Marcia (08/dez): DESLIGADOS — a aba Recuperação (10 min) substitui esses avisos.
+    // import('./services/paymentAlerts.js').then(m => m.startPaymentAlerts?.()).catch(()=>{});
     // ✅ Pagamento aprovado: aviso com o número do cliente e a mensagem de confirmação (Marcia 03/dez)
     import('./services/pagamentoAprovadoAlert.js').then(m => m.startPagamentoAprovado?.()).catch(()=>{});
     // Real-time: SSE para sincronizacao automatica entre maquinas
