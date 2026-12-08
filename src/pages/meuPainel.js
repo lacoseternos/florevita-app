@@ -149,6 +149,34 @@ function _barra(v, max, cor) {
   const p = max > 0 ? Math.min(100, Math.round(v / max * 100)) : 0;
   return `<div style="height:7px;border-radius:999px;background:#E5E7EB;overflow:hidden;margin-top:5px;"><div style="width:${p}%;height:100%;background:${cor};border-radius:999px;"></div></div>`;
 }
+// "sáb 05/12" — dia em que a missão foi cumprida.
+const _DOW = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'];
+const _diaCurto = (iso) => { const s = String(iso || '').slice(0, 10); if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return ''; return _DOW[new Date(s + 'T12:00:00Z').getUTCDay()] + ' ' + s.slice(8, 10) + '/' + s.slice(5, 7); };
+// ✅ Missões que ela JÁ cumpriu no ciclo, com os dias e as estrelas (Marcia 08/dez:
+// "quero que elas consigam ver as que já estão cumpridas").
+function _blocoCumpridas(p) {
+  const ms = (p.missoes || []).filter(m => (m.ganhas || 0) > 0).sort((a, b) => (b.ganhas || 0) - (a.ganhas || 0));
+  const extras = (p.extras || []).filter(x => Number(x.estrelas) > 0);
+  if (!ms.length && !extras.length) return `<div style="margin-top:12px;background:#fff;border:1.5px dashed #FCD34D;border-radius:12px;padding:10px 12px;font-size:12px;color:#92400E;">✅ Nenhuma missão cumprida ainda neste ciclo — a primeira vem já já! 💪</div>`;
+  const total = ms.reduce((s, m) => s + (m.ganhas || 0), 0) + extras.reduce((s, x) => s + Number(x.estrelas || 0), 0);
+  const chip = (t) => `<span style="display:inline-block;background:#DCFCE7;color:#166534;border-radius:999px;padding:1px 8px;font-size:10.5px;font-weight:700;margin:2px 4px 0 0;">${t}</span>`;
+  const linha = (icon, label, dias, estrelas, cont) => `<div style="display:flex;gap:10px;align-items:flex-start;background:#fff;border-radius:10px;padding:8px 10px;">
+      <div style="font-size:20px;line-height:1;">${icon || '⭐'}</div>
+      <div style="flex:1;min-width:0;"><div style="font-size:12.5px;font-weight:800;color:#14532D;line-height:1.25;">${label}</div>
+        <div>${dias}</div></div>
+      <div style="text-align:right;white-space:nowrap;"><div style="font-size:15px;font-weight:900;color:#15803D;">+${estrelas} ⭐</div>${cont ? `<div style="font-size:10.5px;color:#64748B;">${cont}</div>` : ''}</div>
+    </div>`;
+  const rows = ms.map(m => {
+    const dias = m.tipo === 'semana' ? chip('no ciclo') : (m.diasCumpridos || []).slice().sort().map(d => chip(_diaCurto(d))).join('');
+    const cont = m.limite > 1 && m.tipo !== 'semana' ? `${m.vezes || 0} de ${m.limite}×` : '';
+    return linha(m.icon, esc(m.label) + (m.outroSetor ? ` <span style="font-size:10px;color:#047857;">🌈 ${esc(m.outroSetorLabel || m.outroSetor)}</span>` : ''), dias, m.ganhas, cont);
+  });
+  for (const x of extras) rows.push(linha('🌟', 'Estrela extra' + (x.motivo ? ' — ' + esc(x.motivo) : ''), chip(_diaCurto(x.data)), Number(x.estrelas), ''));
+  return `<div style="margin-top:12px;background:#F0FDF4;border:1.5px solid #86EFAC;border-radius:14px;padding:10px;">
+    <div style="display:flex;justify-content:space-between;align-items:center;font-size:13px;font-weight:900;color:#15803D;margin-bottom:8px;"><span>✅ Você já cumpriu</span><span>${ms.length + extras.length} ${ms.length + extras.length === 1 ? 'missão' : 'missões'} · +${total} ⭐</span></div>
+    <div style="display:grid;gap:6px;">${rows.join('')}</div>
+  </div>`;
+}
 
 
 function renderComparativoAtendimento(k) {
@@ -252,7 +280,9 @@ function renderCampanhaColab(c) {
       <div style="display:grid;gap:8px;">${deOutros.map(missao).join('')}</div>
     </div>` : '';
   const grupos = Object.keys(_NIVEL).map(nk => {
-    const ms = (p.missoes || []).filter(m => !m.outroSetor && (m.nivel || 'facil') === nk);
+    // Ainda dá pra ganhar em cima; as já completas (limite atingido) vão pro fim.
+    const ms = (p.missoes || []).filter(m => !m.outroSetor && (m.nivel || 'facil') === nk)
+      .sort((a, b) => ((a.vezes || 0) >= (a.limite || 1)) - ((b.vezes || 0) >= (b.limite || 1)));
     if (!ms.length) return '';
     const nv = _NIVEL[nk];
     const ganho = ms.reduce((s, m) => s + (m.ganhas || 0), 0), max = ms.reduce((s, m) => s + (m.estrelasMax ?? m.estrelasUnit ?? 0), 0);
@@ -283,6 +313,7 @@ function renderCampanhaColab(c) {
     ${faixas.length ? `<div style="position:relative;margin:14px 2px 4px;"><div style="height:10px;border-radius:999px;background:#FDE68A;overflow:hidden;"><div style="width:${Math.min(100, p.estrelas / teto * 100)}%;height:100%;background:linear-gradient(90deg,#F59E0B,#EA580C);"></div></div>${marcadores}</div>
       <div style="font-size:11.5px;color:#92400E;margin-top:4px;">${p.proximaFaixa ? `Faltam <b>${faltaProx} ⭐</b> para ganhar ${$c(p.proximaFaixa.bonus)}! 💪` : 'Você chegou na faixa máxima! 🏆'}</div>` : ''}
     ${[...(p.extras || []), ...(p.penalidades || [])].length ? `<div style="margin-top:6px;display:grid;gap:3px;">${[...(p.extras || []), ...(p.penalidades || [])].sort((a, b) => String(a.data).localeCompare(String(b.data))).map(x => `<div style="font-size:11px;font-weight:700;color:${x.tipo === 'extra' ? '#15803D' : '#B91C1C'};">${x.tipo === 'extra' ? '⭐ +' + x.estrelas + ' ⭐' : Number(x.estrelas) ? '⚠️ −' + x.estrelas + ' ⭐' : '📝 Ocorrência'} · ${String(x.data || '').split('-').reverse().slice(0, 2).join('/')} · ${esc(x.tipo === 'extra' ? 'Estrela extra' : x.tipo === 'atraso' ? 'Atraso' : x.tipo === 'falta' ? 'Falta' : x.tipo === 'advertencia' ? 'Advertência' : x.tipo === 'dano' ? 'Dano no transporte' : x.tipo === 'erroEntrega' ? 'Erro de entrega' : 'Desconto')}${x.motivo ? ' — ' + esc(x.motivo) : ''}</div>`).join('')}</div>` : ''}
+    ${_blocoCumpridas(p)}
     ${_blocoAutoBaixa(p)}
     ${perto.length ? `<div style="font-size:11px;font-weight:800;color:#92400E;margin:12px 0 6px;">🎯 Mais perto de completar</div>
       <div style="display:grid;gap:6px;">${perto.map(({ m: x, f }) => {
