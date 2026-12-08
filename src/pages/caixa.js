@@ -229,6 +229,7 @@ ${S.user.role === 'Administrador' ? `
         <button class="btn btn-red" id="btn-fechar-caixa">\uD83D\uDD12 Fechar Caixa</button>
       ` : ''}
       ${statusCaixa === 'encerrado' ? `<button class="btn btn-ghost btn-sm" id="btn-reimprimir-caixa">\uD83D\uDDA8\uFE0F Reimprimir Fechamento</button>` : ''}
+      ${statusCaixa === 'encerrado' && podeVerCaixaAdmin ? `<button class="btn btn-outline btn-sm" id="btn-reabrir-caixa">🔓 Reabrir (gerência)</button>` : ''}
     </div>
   </div>
 </div>
@@ -360,7 +361,7 @@ ${podeVerCaixaAdmin ? `
     <td style="font-size:11px">${r.unit}</td>
     <td>${r.abertura?.hora || '\u2014'}</td>
     <td>${r.fechamento?.hora || '\u2014'}</td>
-    <td>${$c(r.abertura?.saldo || 0)}</td>
+    <td>${$c(r.abertura?.saldo || 0)}${r.abertura?.diferencaFundo ? `<div style="font-size:10px;color:var(--red);" title="${String(r.abertura.justificativa||'').replace(/"/g,'&quot;')}">⚠ ${r.abertura.diferencaFundo>0?'+':''}${$c(r.abertura.diferencaFundo)} vs troco</div>` : ''}${(r.reaberturas||[]).length ? `<div style="font-size:10px;color:var(--gold);">🔓 reaberto ${r.reaberturas.length}×</div>` : ''}</td>
     <td style="font-weight:600">${r.fechamento ? $c(r.fechamento.saldoFinal) : '\u2014'}</td>
     <td><span class="tag ${r.fechamento ? 't-gray' : 't-green'}">${r.fechamento ? 'Encerrado' : 'Aberto'}</span></td>
   </tr>`).join('')}
@@ -389,55 +390,81 @@ export function bindCaixaEvents() {
   // Abrir Caixa
   {
     const _el = document.getElementById('btn-abrir-caixa');
-    if (_el) _el.onclick = () => {
-      S._modal = `<div class="mo" id="mo"><div class="mo-box" style="max-width:420px" onclick="event.stopPropagation()">
-        <div class="mo-title">\uD83D\uDCB5 Abrir Caixa \u2014 ${unit}</div>
-        <div class="alert al-info" style="margin-bottom:14px;">Informe o fundo de caixa (troco disponivel no inicio do dia).</div>
-        <div class="fg"><label class="fl">Fundo de Caixa (R$) *</label>
-          <input class="fi" id="cx-saldo" type="number" step="0.01" placeholder="0,00" value="0" style="font-size:20px;text-align:center;font-weight:700;"/>
+    if (_el) _el.onclick = async () => {
+      // Fase 1 (Marcia 08/dez/2026): o fundo vem do troco deixado no último
+      // fechamento. Se ela abrir com outro valor, precisa explicar.
+      let esp = { valor: null };
+      try { esp = await GET('/caixa/fundo-esperado?unit=' + encodeURIComponent(unit)); } catch (_) {}
+      const temEsp = esp && esp.valor != null;
+      S._modal = `<div class="mo" id="mo"><div class="mo-box" style="max-width:440px" onclick="event.stopPropagation()">
+        <div class="mo-title">💵 Abrir Caixa — ${unit}</div>
+        <div class="alert al-info" style="margin-bottom:14px;">${temEsp
+          ? `No último fechamento (${new Date(esp.data + 'T12:00').toLocaleDateString('pt-BR')}) ficaram <strong>${$c(esp.valor)}</strong> de troco na gaveta. Conte o dinheiro e confirme.`
+          : `Conte o troco que está na gaveta e informe abaixo.${esp?.motivo ? ` <br><small>(${esp.motivo})</small>` : ''}`}</div>
+        <div class="fg"><label class="fl">Fundo de Caixa contado (R$) *</label>
+          <input class="fi" id="cx-saldo" type="number" step="0.01" min="0" placeholder="0,00" value="${temEsp ? esp.valor : ''}" style="font-size:20px;text-align:center;font-weight:700;"/>
+        </div>
+        <div class="fg" id="cx-just-box" style="display:none;">
+          <label class="fl" style="color:#B91C1C;">O valor está diferente do troco deixado. Explique o motivo *</label>
+          <input class="fi" id="cx-just" type="text" maxlength="300" placeholder="Ex.: usei R$ 20 para pagar o motoboy ontem à noite"/>
         </div>
         <div class="mo-foot">
-          <button class="btn btn-green" id="btn-cx-confirm" style="flex:1;justify-content:center;padding:11px">\u2705 Abrir Caixa</button>
+          <button class="btn btn-green" id="btn-cx-confirm" style="flex:1;justify-content:center;padding:11px">✅ Abrir Caixa</button>
           <button class="btn btn-ghost" id="btn-mo-close">Cancelar</button>
         </div>
       </div></div>`;
       render();
       setTimeout(() => {
         document.getElementById('btn-mo-close')?.addEventListener('click', () => { S._modal = ''; render(); });
-        document.getElementById('cx-saldo')?.focus();
-        document.getElementById('btn-cx-confirm')?.addEventListener('click', async () => {
-          // Validacao: nao permite 2 caixas abertos
-          const { podeAbrirCaixa } = await import('../services/caixaGuard.js');
-          const liberado = await podeAbrirCaixa(S.user, unit);
-          if (!liberado) { S._modal = ''; render(); return; }
-
-          // Sincroniza antes para evitar abrir 2x se outra colaboradora já abriu
-          await syncCaixaFromBackend({ silent: true });
-
-          const saldo = parseFloat(document.getElementById('cx-saldo')?.value) || 0;
-          const registros = getCaixaRegistrosSync();
-          const existente = registros.find(r => String(r.date||'').slice(0,10) === hoje && r.unit === unit);
-          if (existente) { toast('\u26A0\uFE0F Caixa ja aberto hoje!'); S._modal = ''; render(); return; }
-          const newReg = {
-            id: Date.now() + '', date: hoje, unit,
-            abertura: { hora: new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }), usuario: S.user.name, saldo },
-            movimentos: [], fechamento: null
-          };
-          registros.push(newReg);
-          saveCaixaRegistrosSync(registros);
-          S._modal = '';
-          render();
+        const inp = document.getElementById('cx-saldo');
+        const chkJust = () => {
+          const v = parseFloat(inp?.value);
+          const dif = temEsp && Number.isFinite(v) && Math.abs(v - esp.valor) >= 0.01;
+          const box = document.getElementById('cx-just-box'); if (box) box.style.display = dif ? '' : 'none';
+        };
+        inp?.addEventListener('input', chkJust);
+        inp?.focus();
+        document.getElementById('btn-cx-confirm')?.addEventListener('click', async (ev) => {
+          const btn = ev.currentTarget; if (btn.disabled) return;
+          const saldo = parseFloat(inp?.value);
+          if (!Number.isFinite(saldo) || saldo < 0) return toast('❌ Informe o fundo de caixa contado');
+          btn.disabled = true;
           try {
-            await saveCaixaRegistro(newReg);
-            toast('\u2705 Caixa aberto com fundo de ' + $c(saldo));
-            await syncCaixaFromBackend({ silent: true });
+            await POST('/caixa/abrir', { unit, saldo, justificativa: (document.getElementById('cx-just')?.value || '').trim() });
+            S._modal = '';
+            await syncCaixaFromBackend({ silent: true, force: true });
+            render();
+            toast('✅ Caixa aberto com fundo de ' + $c(saldo));
           } catch (e) {
-            toast('\u26a0\ufe0f Caixa aberto localmente, mas falha ao sincronizar com servidor. Verifique a conex\u00e3o.', true);
+            btn.disabled = false;
+            if (e?.serverData?.precisaJustificativa) { chkJust(); document.getElementById('cx-just')?.focus(); }
+            toast('❌ ' + (e.message || 'Não foi possível abrir o caixa'), true);
+            if (e?.status === 409) { S._modal = ''; await syncCaixaFromBackend({ silent: true, force: true }); render(); }
           }
         });
       }, 50);
     };
   }
+
+  // Sangria/Suprimento v\u00E3o direto pro servidor (Fase 1, Marcia 08/dez/2026):
+  // hora e quem fez v\u00EAm do servidor; 2 aparelhos ao mesmo tempo n\u00E3o se apagam.
+  let _enviandoMov = false;
+  const _movimentoServidor = async (tipo, valor, descricao) => {
+    if (_enviandoMov) return;
+    _enviandoMov = true;
+    try {
+      await syncCaixaFromBackend({ silent: true, force: true });
+      const reg = getCaixaRegistrosSync().find(r => String(r.date||'').slice(0,10) === hoje && r.unit === unit && !r.fechamento);
+      if (!reg?._id) return toast('\u274C Caixa n\u00E3o est\u00E1 aberto');
+      await POST('/caixa/' + reg._id + '/movimento', { tipo, valor, descricao });
+      S._modal = '';
+      await syncCaixaFromBackend({ silent: true, force: true });
+      import('../main.js').then(m => m.render?.());
+      toast((tipo === 'Sangria' ? '\uD83D\uDCE4 Sangria de ' : '\uD83D\uDCE5 Suprimento de ') + $c(valor) + ' registrado');
+    } catch (e) {
+      toast('\u274C ' + (e.message || 'N\u00E3o foi poss\u00EDvel registrar. Tente de novo.'), true);
+    } finally { _enviandoMov = false; }
+  };
 
   // Sangria \u2014 handlers inline (n\u00E3o dependem de timing nem de bindCaixaEvents)
   window._fvAbrirSangria = () => {
@@ -457,26 +484,7 @@ export function bindCaixaEvents() {
       if (!valor || valor <= 0) return toast('\u274C Informe o valor da sangria');
       const desc = (document.getElementById('cx-desc')?.value || '').trim();
       if (!desc) return toast('\u274C Informe o motivo da sangria');
-      await syncCaixaFromBackend({ silent: true });
-      const registros = getCaixaRegistrosSync();
-      const idx = registros.findIndex(r => String(r.date||'').slice(0,10) === hoje && r.unit === unit && !r.fechamento);
-      if (idx < 0) return toast('\u274C Caixa n\u00E3o est\u00E1 aberto');
-      registros[idx].movimentos = registros[idx].movimentos || [];
-      registros[idx].movimentos.push({
-        tipo: 'Sangria', valor, descricao: desc,
-        hora: new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }),
-        usuario: S.user.name
-      });
-      saveCaixaRegistrosSync(registros);
-      S._modal = '';
-      const m = await import('../main.js'); m.render?.();
-      try {
-        await saveCaixaRegistro(registros[idx]);
-        toast('\uD83D\uDCE4 Sangria de ' + $c(valor) + ' registrada');
-        await syncCaixaFromBackend({ silent: true, force: true });
-      } catch (e) {
-        toast('\u26A0\uFE0F Sangria registrada localmente, falha ao sincronizar.', true);
-      }
+      await _movimentoServidor('Sangria', valor, desc);
     };
 
     S._modal = `<div class="mo" id="mo" onclick="if(event.target.id==='mo'){window._fvCancelarSangria();}"><div class="mo-box" style="max-width:460px" onclick="event.stopPropagation()">
@@ -527,26 +535,7 @@ export function bindCaixaEvents() {
       const valor = parseFloat(document.getElementById('cx-val')?.value) || 0;
       if (!valor || valor <= 0) return toast('\u274C Informe o valor do suprimento');
       const desc = (document.getElementById('cx-desc')?.value || '').trim() || 'Refor\u00E7o de caixa';
-      await syncCaixaFromBackend({ silent: true });
-      const registros = getCaixaRegistrosSync();
-      const idx = registros.findIndex(r => String(r.date||'').slice(0,10) === hoje && r.unit === unit && !r.fechamento);
-      if (idx < 0) return toast('\u274C Caixa n\u00E3o est\u00E1 aberto');
-      registros[idx].movimentos = registros[idx].movimentos || [];
-      registros[idx].movimentos.push({
-        tipo: 'Suprimento', valor, descricao: desc,
-        hora: new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }),
-        usuario: S.user.name
-      });
-      saveCaixaRegistrosSync(registros);
-      S._modal = '';
-      const m = await import('../main.js'); m.render?.();
-      try {
-        await saveCaixaRegistro(registros[idx]);
-        toast('\uD83D\uDCE5 Suprimento de ' + $c(valor) + ' registrado');
-        await syncCaixaFromBackend({ silent: true, force: true });
-      } catch (e) {
-        toast('\u26A0\uFE0F Suprimento registrado localmente, falha ao sincronizar.', true);
-      }
+      await _movimentoServidor('Suprimento', valor, desc);
     };
 
     S._modal = `<div class="mo" id="mo" onclick="if(event.target.id==='mo'){window._fvCancelarSuprimento();}"><div class="mo-box" style="max-width:460px" onclick="event.stopPropagation()">
@@ -686,6 +675,12 @@ export function bindCaixaEvents() {
         </div>
         ${podeVerPrevisto ? `<div id="cx-diff-total" style="font-size:12px;text-align:right;margin-bottom:4px;"></div>` : ''}
 
+        <div class="fg" style="margin-top:8px;background:#F0FDF4;border:1px solid #BBF7D0;border-radius:10px;padding:10px 12px;">
+          <label class="fl" style="font-size:12px;font-weight:800;color:#166534;">💵 Quanto fica de troco na gaveta para amanhã? *</label>
+          <input class="fi" id="cx-troco" type="number" step="0.01" min="0" placeholder="0,00" style="text-align:right;font-weight:700;"/>
+          <div id="cx-recolhe" style="font-size:11px;color:#166534;margin-top:4px;">O resto do dinheiro contado vai para o envelope.</div>
+        </div>
+
         <div class="fg" style="margin-top:8px;">
           <label class="fl" style="font-size:12px;">📝 Observações / justificativa (opcional)</label>
           <textarea class="fi" id="cx-obs" rows="2" placeholder="Ex: sobrou troco, valor a receber de entregador, algo fora do normal..."></textarea>
@@ -717,29 +712,39 @@ export function bindCaixaEvents() {
           }
         };
         document.querySelectorAll('.cx-forma').forEach(inp => inp.addEventListener('input', _recalc));
+        const _recolhe = () => {
+          const din = _lerFormas().Dinheiro || 0, tr = parseFloat(document.getElementById('cx-troco')?.value);
+          const el = document.getElementById('cx-recolhe'); if (!el) return;
+          if (!Number.isFinite(tr)) { el.innerHTML = 'O resto do dinheiro contado vai para o envelope.'; el.style.color = '#166534'; return; }
+          el.innerHTML = tr > din + 0.001 ? '❌ O troco não pode ser maior que o dinheiro contado.' : `Vai para o envelope: <strong>${$c(din - tr)}</strong>`;
+          el.style.color = tr > din + 0.001 ? '#B91C1C' : '#166534';
+        };
+        document.getElementById('cx-troco')?.addEventListener('input', _recolhe);
+        document.querySelector('.cx-forma[data-forma="Dinheiro"]')?.addEventListener('input', _recolhe);
 
-        document.getElementById('btn-cx-confirm')?.addEventListener('click', async () => {
-          if (!reg) { toast('❌ Caixa não encontrado'); S._modal = ''; render(); return; }
+        document.getElementById('btn-cx-confirm')?.addEventListener('click', async (ev) => {
+          if (!reg?._id) { toast('❌ Caixa não encontrado'); S._modal = ''; render(); return; }
+          const btn = ev.currentTarget; if (btn.disabled) return;
           const valoresInformados = _lerFormas();
           const totalInformado = Object.values(valoresInformados).reduce((s,v)=>s+v,0);
           const observacao = (document.getElementById('cx-obs')?.value || '').trim();
-          const idx = registros.indexOf(reg);
-          registros[idx].fechamento = {
-            hora: new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }),
-            usuario: S.user.name,
-            saldoFinal: totalInformado,
-            valoresInformados,
-            observacao,
-            previstoForma,
-            saldoEsperado: totalPrevisto,
-            diferenca: totalInformado - totalPrevisto,
-            fechadoPorCargo: S.user?.cargo || S.user?.role || '',
-          };
-          saveCaixaRegistrosSync(registros);
-          try { await saveCaixaRegistro(registros[idx]); await syncCaixaFromBackend({ silent: true }); }
-          catch (e) { toast('⚠️ Caixa fechado localmente, falha ao sincronizar.', true); }
+          const trocoDeixado = parseFloat(document.getElementById('cx-troco')?.value);
+          if (!Number.isFinite(trocoDeixado) || trocoDeixado < 0) { toast('❌ Informe quanto fica de troco na gaveta (pode ser 0)'); document.getElementById('cx-troco')?.focus(); return; }
+          if (trocoDeixado > (valoresInformados.Dinheiro || 0) + 0.001) { toast('❌ O troco não pode ser maior que o dinheiro contado'); return; }
+          // Fase 1 (Marcia 08/dez/2026): o servidor grava hora, quem fechou e
+          // calcula a diferença; caixa fechado não muda mais.
+          btn.disabled = true;
+          let regFechado;
+          try {
+            regFechado = await POST('/caixa/' + reg._id + '/fechar', { valoresInformados, previstoForma, trocoDeixado, observacao });
+            await syncCaixaFromBackend({ silent: true, force: true });
+          } catch (e) {
+            btn.disabled = false;
+            toast('❌ ' + (e.message || 'Não foi possível fechar o caixa. Tente de novo.'), true);
+            if (e?.status === 409) { S._modal = ''; await syncCaixaFromBackend({ silent: true, force: true }); render(); }
+            return;
+          }
           toast('🔒 Caixa encerrado com sucesso!');
-          const regFechado = registros[idx];
           S._modal = `<div class="mo" id="mo"><div class="mo-box" style="max-width:480px;text-align:center;" onclick="event.stopPropagation()">
             <div style="font-size:56px;margin-bottom:10px;">✅</div>
             <div style="font-family:'Playfair Display',serif;font-size:22px;font-weight:800;color:#15803D;margin-bottom:6px;">Caixa Fechado!</div>
@@ -771,9 +776,33 @@ export function bindCaixaEvents() {
     };
   }
 
-  // Reimprimir
+  // Reimprimir: o recibo de fechamento (antes imprimia a tela inteira).
   {
     const _el = document.getElementById('btn-reimprimir-caixa');
-    if (_el) _el.onclick = () => window.print();
+    if (_el) _el.onclick = async () => {
+      const reg = getCaixaRegistrosSync().find(r => String(r.date||'').slice(0,10) === hoje && r.unit === unit && r.fechamento);
+      if (!reg) return toast('❌ Fechamento não encontrado');
+      if (!Array.isArray(S._relCaixaRegs)) S._relCaixaRegs = [];
+      if (!S._relCaixaRegs.some(r => (r._id||r.id) === (reg._id||reg.id))) S._relCaixaRegs.push(reg);
+      const { gerarReciboCaixa } = await import('./relatorios.js');
+      gerarReciboCaixa({ id: reg._id || reg.id || '', date: reg.date, unit: reg.unit });
+    };
+  }
+
+  // Reabrir (só gerência, com motivo — o fechamento antigo fica guardado).
+  {
+    const _el = document.getElementById('btn-reabrir-caixa');
+    if (_el) _el.onclick = async () => {
+      const reg = getCaixaRegistrosSync().find(r => String(r.date||'').slice(0,10) === hoje && r.unit === unit && r.fechamento);
+      if (!reg?._id) return toast('❌ Fechamento não encontrado');
+      const motivo = (prompt('Motivo para reabrir o caixa de hoje (fica registrado):') || '').trim();
+      if (!motivo) return;
+      try {
+        await POST('/caixa/' + reg._id + '/reabrir', { motivo });
+        await syncCaixaFromBackend({ silent: true, force: true });
+        render();
+        toast('🔓 Caixa reaberto');
+      } catch (e) { toast('❌ ' + (e.message || 'Não foi possível reabrir'), true); }
+    };
   }
 }

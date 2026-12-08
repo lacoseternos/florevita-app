@@ -1124,25 +1124,16 @@ export function showPagarContaModal(billId) {
         const caixaId = document.getElementById('pgto-caixa')?.value;
         const cxArr = JSON.parse(localStorage.getItem('fv_caixa')||'[]');
         const idx = cxArr.findIndex(c => (c.id||c._id||(c.date+'|'+c.unit)) === caixaId);
-        if (idx >= 0) {
-          if (!cxArr[idx].movimentos) cxArr[idx].movimentos = [];
+        if (idx >= 0 && cxArr[idx]._id && !cxArr[idx].fechamento) {
           const desc = `💸 Pagamento: ${bill.description||bill.descricao||'—'}` + (obs?` (${obs})`:'');
-          cxArr[idx].movimentos.push({
-            tipo: 'Sangria', valor,
-            descricao: desc,
-            hora: new Date().toLocaleTimeString('pt-BR', { hour:'2-digit', minute:'2-digit' }),
-            usuario: S.user?.name || 'Sistema',
-            origem: 'pagamento_conta',
-            billId,
-          });
-          localStorage.setItem('fv_caixa', JSON.stringify(cxArr));
-          // Tambem POST p/ backend (se cair, fica local)
-          import('./caixa.js').then(m => {
-            if (m.saveCaixaRegistro) m.saveCaixaRegistro(cxArr[idx]).catch(()=>{});
-          }).catch(()=>{});
-          toast(`✅ Pago em Dinheiro · Sangria registrada no caixa ${cxArr[idx].unit||''}`);
+          // Fase 1 do caixa (Marcia 08/dez/2026): vai direto pro servidor (hora e
+          // quem fez vêm de lá; não apaga sangria lançada em outro aparelho).
+          const unidadeCx = cxArr[idx].unit || '';
+          import('../services/api.js').then(({ POST }) => POST('/caixa/' + cxArr[idx]._id + '/movimento', { tipo: 'Sangria', valor, descricao: desc, origem: 'pagamento_conta', billId }))
+            .then(() => { toast(`✅ Pago em Dinheiro · Sangria registrada no caixa ${unidadeCx}`); import('./caixa.js').then(m => m.syncCaixaFromBackend?.({ silent: true, force: true })); })
+            .catch(e => toast('⚠️ Conta paga, mas a sangria NÃO entrou no caixa: ' + (e.message || '') + ' — lance a sangria manualmente.', true));
         } else {
-          toast('Conta paga mas caixa não encontrado — confira o registro', true);
+          toast('Conta paga, mas o caixa não está aberto — lance a sangria manualmente no caixa.', true);
         }
       } else {
         toast(`✅ Pago via ${metodoSel}`);

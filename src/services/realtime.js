@@ -120,6 +120,11 @@ export function startRealtime() {
     } catch(_){}
   });
 
+  // ── Caixa mudou em outro aparelho (Marcia 08/dez/2026): busca de novo ──
+  _es.addEventListener('caixa:atualizado', () => {
+    import('../pages/caixa.js').then(m => m.syncCaixaFromBackend && m.syncCaixaFromBackend({ silent: true, force: true })).catch(()=>{});
+  });
+
   // ── Divergência no fechamento do caixa (Marcia jul/2026) ──────
   // Só ADMIN/GERENTE recebem o aviso na hora — a colaboradora que fechou
   // recebe o evento mas IGNORA (não revela a diferença pra ela).
