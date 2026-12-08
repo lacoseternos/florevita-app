@@ -133,9 +133,8 @@ export function mensagemResgate(o) {
   }
   // Data passou ou pedido cancelado: oferece reagendar (Marcia 02/dez).
   if (!entregaAindaPossivel(o) || o.status === 'Cancelado') return `Olá, ${nome}! 🌹 Aqui é da Floricultura Laços Eternos.\n\nVi que o seu pedido${num ? ' *#' + num + '*' : ''} acabou não sendo concluído:\n\n${dados}\n\nAinda quer presentear? Posso reagendar para uma nova data e te enviar o pagamento por Pix ou link — do jeito que for mais fácil pra você. 💐😊`;
-  // WhatsApp: o link já foi enviado quando o pedido foi lançado (Marcia 02/dez).
-  if (!_ehSite(o)) return `Olá, ${nome}! 🌹 Aqui é da Floricultura Laços Eternos.\n\nPassando para saber se deu tudo certo com o pagamento do seu pedido${num ? ' *#' + num + '*' : ''}:\n\n${dados}\n\nTeve alguma dificuldade com o link? Se preferir, posso te enviar a chave Pix. Qualquer coisa, estou aqui pra te ajudar! 😊`;
-  return `Olá, ${nome}! 🌹 Aqui é da Floricultura Laços Eternos.\n\nVi que o pagamento do seu pedido${num ? ' *#' + num + '*' : ''} não foi concluído:\n\n${dados}\n\nPosso te ajudar a finalizar? Se preferir, te mando o link de pagamento de novo ou fechamos por aqui mesmo. 😊`;
+  // Aguardando pagamento (site e WhatsApp): opção 2 escolhida pela Marcia (08/dez).
+  return `Oi, ${nome}! 🌷 Tudo bem?\nAqui é da Floricultura Laços Eternos.\n\nSeu pedido${num ? ' *#' + num + '*' : ''} está separado, só falta a confirmação do pagamento para reservarmos o horário de entrega:\n\n${dados}\n\nTeve alguma dificuldade no pagamento?\nPosso enviar o Pix ou um novo link, é só me dizer 💐`;
 }
 // Na aba Resgate: só o necessário para chamar o cliente.
 function tabelaResgate(lista) {
