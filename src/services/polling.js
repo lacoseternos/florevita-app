@@ -367,7 +367,7 @@ export async function pollData(){
     // recovery (5min). Frontend so reforca pra UI atualizar rapido.
     // GUARD _mpScanRunning evita backlog: se o scan anterior nao
     // terminou (caso de 300 pendentes), pula o tick atual.
-    if ((_pollCount === 1 || _pollCount % 2 === 1) && !S._mpScanRunning) {
+    if ((_pollCount === 1 || _pollCount % 4 === 1) && !S._mpScanRunning) {
       try {
         S._mpScanRunning = true;
         const PAID_STATUSES = new Set(['Aprovado','Pago','Pago na Entrega','Cancelado','Negado']);
@@ -377,15 +377,21 @@ export async function pollData(){
         };
         // Agora limita a 60 pendentes mais recentes (cobre o pico
         // sem afogar — backend cron pega o resto a cada 5min).
+        // Marcia 08/dez/2026: era a cada 2 polls, 60 pedidos, de QUALQUER data
+        // (inclusive abandonados de dias atrás) → milhares de chamadas por aba
+        // e o servidor bloqueava a loja. Agora: só os das últimas 2 h, até 15,
+        // a cada 4 polls. O cron do backend (5 min) cobre o resto.
+        const _desde = Date.now() - 2 * 3600e3;
         const todosPendentes = (S.orders || []).filter(o =>
-          isLinkPayment(o.payment) && !PAID_STATUSES.has(o.paymentStatus)
+          isLinkPayment(o.payment) && !PAID_STATUSES.has(o.paymentStatus) &&
+          new Date(o.createdAt || 0).getTime() >= _desde
         );
         todosPendentes.sort((a, b) => {
           const ta = new Date(a.createdAt || 0).getTime();
           const tb = new Date(b.createdAt || 0).getTime();
           return tb - ta;
         });
-        const HEAD_LIMIT = 60;
+        const HEAD_LIMIT = 15;
         const fila = todosPendentes.slice(0, HEAD_LIMIT);
         const _checkOne = (o) => GET('/public/mp/payment-status?orderId=' + encodeURIComponent(o._id))
           .then(r => {
