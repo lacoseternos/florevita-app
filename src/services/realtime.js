@@ -19,7 +19,15 @@ function lightSig(arr){
   return Array.isArray(arr) ? arr.map(o => `${o?._id||''}:${o?.updatedAt||''}`).join('|') : '';
 }
 
+// Marcia (08/dez): no PDV não redesenha a cada pedido da loja — a tela piscava
+// e a atendente perdia o que digitava. Fora do PDV, se estiver digitando,
+// espera parar de digitar.
+let _rrPend = null;
 async function reRender(){
+  clearTimeout(_rrPend);
+  if (S.page === 'pdv') return;
+  const ae = document.activeElement;
+  if (ae && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName) && document.getElementById('root')?.contains(ae)) { _rrPend = setTimeout(reRender, 4000); return; }
   try { const { render } = await import('../main.js'); render(); } catch(_){}
 }
 

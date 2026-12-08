@@ -725,8 +725,14 @@ export function render(){
         const targetSlug = (S.page && S.page !== 'login') ? S.page : 'dashboard';
         history.replaceState({page:targetSlug}, '', '/'+targetSlug);
       }
+      // Marcia (08/dez): redesenhar não pode tirar o cursor do campo em que a
+      // atendente está digitando (PDV/fichas perdia letras e parecia apagar).
+      let _foco = null;
+      try { const ae = document.activeElement; if (ae && ae.id && root.contains(ae) && /^(INPUT|TEXTAREA)$/.test(ae.tagName)) _foco = { id: ae.id, a: ae.selectionStart, b: ae.selectionEnd }; } catch(_){}
+      const _scrollY = window.scrollY;
       root.innerHTML = renderApp();
       try{ bindApp(); }catch(e){ console.error('bindApp erro:',e); }
+      if (_foco) { try { const el = document.getElementById(_foco.id); if (el && !document.activeElement?.closest?.('#modal-root')) { el.focus({ preventScroll: true }); if (typeof _foco.a === 'number') el.setSelectionRange(Math.min(_foco.a, el.value.length), Math.min(_foco.b, el.value.length)); window.scrollTo(0, _scrollY); } } catch(_){} }
       // 🌸 Pop-up das prioridades do dia pra montagem (lista ainda vazia).
       import('./pages/prioridadesFlores.js').then(m => m.checarPopupPrioridades()).catch(() => {});
       // 🧾 Aviso de inventário pra quem é responsável.
