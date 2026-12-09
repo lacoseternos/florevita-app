@@ -92,6 +92,8 @@ export function startRealtime() {
   _es.addEventListener('hello', (e) => {
     console.log('[realtime] conectado:', e.data);
     _backoffMs = 1000; // reset backoff em conexao bem-sucedida
+    // Pedidos de correção do ponto: contador no menu da gerência (Marcia 09/dez).
+    import('../pages/pontoCorrecoes.js').then(m => m.carregarCorrecoesPonto?.(true)).catch(() => {});
   });
 
   _es.addEventListener('order:created', (e) => {
@@ -202,6 +204,13 @@ export function startRealtime() {
   // ── ⚡ Meta Relâmpago criada/editada → o card flutuante aparece na hora ──
   // (o countdown e o progresso seguem no poll do próprio widget).
   // ── 📝 Rascunhos do PDV compartilhados (Marcia 08/dez): alguém salvou/recuperou ──
+  // ── ✏️ Pedido de correção do ponto criado/aprovado/recusado (Marcia 09/dez) ──
+  _es.addEventListener('ponto-correcao:atualizado', () => {
+    import('../pages/pontoCorrecoes.js').then(m => m.carregarCorrecoesPonto?.(true)).catch(() => {});
+  });
+  _es.addEventListener('ponto:atualizado', () => {
+    if (S.page === 'ponto') import('../pages/ponto.js').then(m => m.atualizarPontoSeVelho?.(0)).catch(() => {});
+  });
   _es.addEventListener('pdv-rascunho:atualizado', () => {
     import('../pages/pdv.js').then(m => m.atualizarRascunhosPDV?.(true)).catch(() => {});
   });

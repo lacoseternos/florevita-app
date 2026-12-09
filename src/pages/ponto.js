@@ -7,6 +7,7 @@ import { findColab, getColabs } from '../services/auth.js';
 import { minutosTrabalhados } from '../utils/ponto.js';
 import { rolec } from '../utils/formatters.js';
 import { problemasPorRegistro } from './rh.js';
+import { htmlMinhasCorrecoes, htmlPainelCorrecoes, celHoraPonto, podePedirCorrecao } from './pontoCorrecoes.js';
 
 // ── TIMEZONE MANAUS (UTC-4, sem horario de verao) ────────────
 // Delegado ao serverClock.js — que sincroniza com o servidor e
@@ -741,17 +742,18 @@ export function renderPonto() {
   </div>
   ${hist.length === 0 ? (S._pontoLoading ? `<div class="empty"><div class="empty-icon">\u23F3</div><p>Carregando\u2026</p></div>` : `<div class="empty"><div class="empty-icon">\uD83D\uDCC5</div><p>Nenhum registro ainda</p></div>`) : `
   <div class="tw"><table>
-    <thead><tr><th>Data</th><th>Chegada</th><th>S. Almoço</th><th>V. Almoço</th><th>S. Interv.</th><th>V. Interv.</th><th>Saída</th><th>Total</th></tr></thead>
+    <thead><tr><th>Data</th><th>Chegada</th><th>S. Almoço</th><th>V. Almoço</th><th>S. Interv.</th><th>V. Interv.</th><th>Saída</th><th>Total</th><th></th></tr></thead>
     <tbody>
     ${hist.map(r => `<tr>
       <td style="font-weight:600">${new Date(r.date + 'T12:00').toLocaleDateString('pt-BR', { weekday: 'short', day: '2-digit', month: 'short' })}</td>
-      <td style="color:var(--leaf)">${r.chegada || '\u2014'}</td>
-      <td style="color:var(--gold)">${r.saidaAlmoco || '\u2014'}</td>
-      <td style="color:var(--blue)">${r.voltaAlmoco || '\u2014'}</td>
-      <td style="color:var(--gold)">${r.saidaIntervalo || '\u2014'}</td>
-      <td style="color:var(--blue)">${r.voltaIntervalo || '\u2014'}</td>
-      <td style="color:var(--rose)">${r.saida || '\u2014'}</td>
+      <td style="color:var(--leaf)">${celHoraPonto(r, 'chegada')}</td>
+      <td style="color:var(--gold)">${celHoraPonto(r, 'saidaAlmoco')}</td>
+      <td style="color:var(--blue)">${celHoraPonto(r, 'voltaAlmoco')}</td>
+      <td style="color:var(--gold)">${celHoraPonto(r, 'saidaIntervalo')}</td>
+      <td style="color:var(--blue)">${celHoraPonto(r, 'voltaIntervalo')}</td>
+      <td style="color:var(--rose)">${celHoraPonto(r, 'saida')}</td>
       <td style="font-weight:700">${calcHoras(r)}</td>
+      <td>${podePedirCorrecao(r.date) ? `<button class="btn" data-pc="pedir" data-date="${r.date}" title="Pedir correção deste dia" style="padding:4px 8px;font-size:11px;background:var(--cream);border:1px solid var(--border);white-space:nowrap;">✏️ Corrigir</button>` : ''}</td>
     </tr>`).join('')}
     </tbody>
   </table></div>`}
@@ -769,7 +771,7 @@ export function renderPonto() {
   const _ehGerente = ['gerente','manager'].includes(_roleLow)     || ['gerente','manager'].includes(_cargoLow);
   const canSeeAll = _ehAdmin || _ehGerente;
   if (!canSeeAll) {
-    return myCard + myHistCard;
+    return myCard + htmlMinhasCorrecoes() + myHistCard;
   }
   // EDITAR/EXCLUIR registros de ponto: APENAS Administrador.
   // Gerente e demais cargos so podem visualizar e bater o proprio ponto.
@@ -938,12 +940,12 @@ export function renderPonto() {
         <span style="font-weight:400;color:var(--muted);font-size:12px;margin-left:6px;">— ${dataFmt}</span>
       </div>
       <div style="margin-top:6px;display:flex;gap:18px;flex-wrap:wrap;font-size:13px;">
-        <span style="color:var(--leaf)">\u2705 Entrada: <strong>${es.entrada || '—'}</strong></span>
-        <span style="color:var(--rose)">\uD83D\uDEAA Saída: <strong>${es.saida || '—'}</strong></span>
-        <span style="color:var(--gold)">\uD83C\uDF7D\uFE0F S. Almoço: <strong>${r.saidaAlmoco || '—'}</strong></span>
-        <span style="color:var(--blue)">\uD83D\uDD19 V. Almoço: <strong>${r.voltaAlmoco || '—'}</strong></span>
-        <span style="color:var(--gold)">\u2615\uFE0F S. Interv.: <strong>${r.saidaIntervalo || '—'}</strong></span>
-        <span style="color:var(--blue)">\uD83D\uDD19 V. Interv.: <strong>${r.voltaIntervalo || '—'}</strong></span>
+        <span style="color:var(--leaf)">\u2705 Entrada: <strong>${celHoraPonto(r, 'chegada')}</strong></span>
+        <span style="color:var(--rose)">\uD83D\uDEAA Saída: <strong>${celHoraPonto(r, 'saida')}</strong></span>
+        <span style="color:var(--gold)">\uD83C\uDF7D\uFE0F S. Almoço: <strong>${celHoraPonto(r, 'saidaAlmoco')}</strong></span>
+        <span style="color:var(--blue)">\uD83D\uDD19 V. Almoço: <strong>${celHoraPonto(r, 'voltaAlmoco')}</strong></span>
+        <span style="color:var(--gold)">\u2615\uFE0F S. Interv.: <strong>${celHoraPonto(r, 'saidaIntervalo')}</strong></span>
+        <span style="color:var(--blue)">\uD83D\uDD19 V. Interv.: <strong>${celHoraPonto(r, 'voltaIntervalo')}</strong></span>
       </div>
       <div style="margin-top:6px;font-size:13px;">
         \u23F1\uFE0F Total: <strong style="color:var(--ink)">${totalDisplay}</strong>
@@ -977,7 +979,7 @@ export function renderPonto() {
     const _probs = problemasPorRegistro([...(S._pontoRecords || []).filter(x => !byUserDay[_canonForRecord(x) + '|' + x.date]), ...mergedRecords]);
     const _pDe = (r) => _probs.get(String(r.userId || '') + '|' + r.date);
     const _nProb = mergedRecords.filter(_pDe).length;
-    const _cel = (r, k) => { const p = _pDe(r); const v = r[k] || '\u2014'; return p && p.campos.has(k === 'chegada' ? 'entrada' : k) ? `<span style="display:inline-block;border:2px solid #DC2626;border-radius:999px;padding:0 6px;color:#B91C1C;font-weight:800;background:#fff;">${v}</span>` : v; };
+    const _cel = (r, k) => { const p = _pDe(r); const v = celHoraPonto(r, k); return p && p.campos.has(k === 'chegada' ? 'entrada' : k) ? `<span style="display:inline-block;border:2px solid #DC2626;border-radius:999px;padding:0 6px;color:#B91C1C;font-weight:800;background:#fff;">${v}</span>` : v; };
 
     // ── IP por colaborador (destaca IP incomum com 🚨) ───────────
     // Marcia (set/2026): mostra o IP usado no ponto; se for diferente dos que
@@ -1079,7 +1081,7 @@ ${_nProb ? `<div class="card" style="background:#FEF2F2;border:2px solid #FCA5A5
     }
   }
 
-  return myCard + schedulesCard + filterBar + mainPanel + myHistCard;
+  return myCard + htmlPainelCorrecoes(records) + schedulesCard + filterBar + mainPanel + (_ehAdmin ? '' : htmlMinhasCorrecoes()) + myHistCard;
 }
 
 // ── MODAL: Editar horário do colaborador ─────────────────────
@@ -1195,8 +1197,13 @@ export async function showPontoManualModal(record = null) {
         </div>
       </div>
 
-      <div style="font-size:11px;color:var(--muted);margin:6px 0 14px;">
+      <div style="font-size:11px;color:var(--muted);margin:6px 0 10px;">
         Preencha apenas os horários necessários. Campos vazios não serão alterados.
+      </div>
+      <div style="margin-bottom:14px;">
+        <label style="font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.5px;">Motivo da alteração (obrigatório)</label>
+        <textarea class="fi" id="pm-motivo" rows="2" maxlength="500" style="width:100%;margin-top:4px;" placeholder="Ex.: esqueceu de bater a volta do almoço; conferido na câmera"></textarea>
+        <div style="font-size:11px;color:var(--muted);margin-top:2px;">O horário anterior fica guardado no histórico.</div>
       </div>
 
       <div style="display:flex;gap:10px;justify-content:flex-end;">
@@ -1248,6 +1255,8 @@ export async function showPontoManualModal(record = null) {
     if (!userId) { toast('❌ Selecione um colaborador', true); return; }
     const date = document.getElementById('pm-date')?.value || '';
     if (!date) { toast('❌ Informe a data', true); return; }
+    const motivoEdicao = (document.getElementById('pm-motivo')?.value || '').trim();
+    if (motivoEdicao.length < 5) { toast('❌ Escreva o motivo da alteração', true); return; }
     const chegada = document.getElementById('pm-chegada')?.value || null;
     const saidaAlmoco = document.getElementById('pm-saidaAlmoco')?.value || null;
     const voltaAlmoco = document.getElementById('pm-voltaAlmoco')?.value || null;
@@ -1304,7 +1313,7 @@ export async function showPontoManualModal(record = null) {
     S._pontoRecords = records;
     if (rec){
       try{
-        const server = await savePontoRecord(rec);
+        const server = await savePontoRecord({ ...rec, motivoEdicao });
         if(server && server._id && !rec._id){
           rec._id = server._id;
           savePontoRecordsSync(records);
