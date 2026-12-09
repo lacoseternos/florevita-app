@@ -258,6 +258,9 @@ export function checarPopupPrioridades() {
   // 📣 Atendimento (Marcia 26/nov): ~4 min depois que a montagem salvou a lista
   // (ou atualizou), abre pra ela ler e tocar "Ok, entendi".
   if (_d.souAtendimento && !_vazio(_d.registro)) {
+    // Marcia 09/dez: depois do "Ok, entendi" não abre de novo no mesmo dia
+    // (mesmo se a montagem atualizar — a lista fica no botão 🌸).
+    try { if (localStorage.getItem('fv_prio_ciente_' + (_d.dia || ''))) return; } catch (_) {}
     const salvo = Date.parse(_d.registro.updatedAt || 0) || 0;
     const visto = Date.parse(_d.meuVisto || 0) || 0;
     if (salvo && visto < salvo && Date.now() - salvo >= 4 * 60000) { abrirPrioridades('ver', false, true); }
@@ -281,6 +284,7 @@ window.prioCiente = async () => {
   _ciente = false;
   document.getElementById('prio-popup')?.remove();
   if (_d) _d.meuVisto = new Date().toISOString(); // não reabre enquanto grava
+  try { if (dia) localStorage.setItem('fv_prio_ciente_' + dia, String(Date.now())); } catch (_) {}
   try { if (dia) await POST('/prioridades/' + dia + '/visto', {}); toast('👍 Combinado! A lista fica no botão 🌸 lá em cima.'); }
   catch (_) {}
 };

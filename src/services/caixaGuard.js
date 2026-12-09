@@ -88,12 +88,13 @@ export function precisaCaixa(user) {
 // ─────────────────────────────────────────────────────────────
 // MODAL DE ALERTA VISUAL (genérico, NÃO-fechável p/ casos críticos)
 // ─────────────────────────────────────────────────────────────
-function _mostrarAlertaCaixa({ icon, titulo, mensagem, cor, botaoLabel, botaoAcao, secundario }) {
+function _mostrarAlertaCaixa({ icon, titulo, mensagem, cor, botaoLabel, botaoAcao, secundario, tipo }) {
   return new Promise((resolve) => {
     // Remove modal anterior se existir
     document.getElementById('fv-caixa-alert')?.remove();
     const overlay = document.createElement('div');
     overlay.id = 'fv-caixa-alert';
+    if (tipo) overlay.dataset.tipo = tipo;
     overlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.7);z-index:99999;display:flex;align-items:center;justify-content:center;padding:18px;backdrop-filter:blur(6px);';
     overlay.innerHTML = `
       <div style="background:#fff;border-radius:16px;max-width:480px;width:100%;overflow:hidden;box-shadow:0 30px 80px rgba(0,0,0,.5);">
@@ -135,6 +136,15 @@ function _mostrarAlertaCaixa({ icon, titulo, mensagem, cor, botaoLabel, botaoAca
 // NÃO depende do ponto — a abertura do caixa é independente.
 // ─────────────────────────────────────────────────────────────
 let _caixaAberturaTimer = null;
+let _ultimoLembrete = 0;
+// Marcia 09/dez: caixa aberto (aqui ou em outro aparelho) → o aviso "Abra o
+// Caixa!" que estiver na tela some sozinho, sem precisar clicar.
+export function fecharLembreteSeAberto() {
+  const el = document.getElementById('fv-caixa-alert');
+  if (!el || el.dataset.tipo !== 'abertura') return;
+  const unit = _getUnitForUser(S.user);
+  if (unit && caixaFoiAbertoHoje(unit)) el.remove();
+}
 export function startCaixaAberturaReminder() {
   if (_caixaAberturaTimer) return;
   const tick = async () => {
@@ -154,10 +164,14 @@ export function startCaixaAberturaReminder() {
       let syncOk = false;
       try { syncOk = await syncCaixaFromBackend({ silent: true, force: true }); } catch(_){}
       if (!syncOk) return;
-      // Já foi aberto hoje (mesmo que já fechado) — não avisa mais (Marcia 13/nov).
-      if (caixaFoiAbertoHoje(unit)) return;
+      // Já foi aberto hoje (mesmo que já fechado) — não avisa mais (Marcia 13/nov)
+      // e tira da tela o aviso que já estava aberto (Marcia 09/dez).
+      if (caixaFoiAbertoHoje(unit)) { fecharLembreteSeAberto(); return; }
       if (document.getElementById('fv-caixa-alert')) return; // já tem alerta na tela
+      if (Date.now() - _ultimoLembrete < 175000) return;     // lembra a cada 3 min
+      _ultimoLembrete = Date.now();
       await _mostrarAlertaCaixa({
+        tipo: 'abertura',
         icon: '⏰',
         titulo: 'Abra o Caixa!',
         mensagem: `Bom dia, <strong>${user.name || user.nome || ''}</strong>! O caixa da unidade <strong>${unit}</strong> ainda <strong>não foi aberto hoje</strong>.<br><br>Abra o caixa para começar as vendas. Este lembrete volta a cada 3 minutos até o caixa ser aberto.`,
@@ -174,7 +188,8 @@ export function startCaixaAberturaReminder() {
     } catch(_){}
   };
   tick();
-  _caixaAberturaTimer = setInterval(tick, 180000); // 3 minutos
+  // Confere a cada 1 min (pra sumir logo quando abrir); o lembrete em si continua a cada 3 min.
+  _caixaAberturaTimer = setInterval(tick, 60000);
 }
 
 // ─────────────────────────────────────────────────────────────

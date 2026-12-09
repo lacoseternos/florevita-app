@@ -129,7 +129,8 @@ export function startRealtime() {
 
   // ── Caixa mudou em outro aparelho (Marcia 08/dez/2026): busca de novo ──
   _es.addEventListener('caixa:atualizado', () => {
-    import('../pages/caixa.js').then(m => m.syncCaixaFromBackend && m.syncCaixaFromBackend({ silent: true, force: true })).catch(()=>{});
+    import('../pages/caixa.js').then(m => m.syncCaixaFromBackend && m.syncCaixaFromBackend({ silent: true, force: true }))
+      .then(() => import('./caixaGuard.js')).then(g => g.fecharLembreteSeAberto?.()).catch(()=>{});
   });
 
   // ── Divergência no fechamento do caixa (Marcia jul/2026) ──────
