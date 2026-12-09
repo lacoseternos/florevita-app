@@ -102,12 +102,33 @@ export function stopCaixaPolling() {
 // Previsto por forma (Marcia 13/nov): Pix/Cartão/Outro pelas vendas do dia
 // (pagamento múltiplo dividido); o DINHEIRO segue a regra de onde ele fica
 // (utils/dinheiroCaixa.js): balcão + baixas do "Falta pagar" de retirada na loja.
-function _previstoFormas(pedidos, unidade, hoje, bucket) {
+// Marcia 09/dez: o Pix/Cartão previsto é SÓ o que passa na MAQUINETA da loja
+// (é de lá que elas tiram o relatório): vendas de balcão da loja + retiradas
+// de WhatsApp pagas no balcão (sem Mercado Pago, sem link), no dia em que o
+// pagamento foi recebido. Pix/cartão de WhatsApp pago online (mpPaymentId) cai
+// na conta, não na maquineta — era isso que gerava diferença de R$ 1.000+ por dia.
+// Conferido com os fechamentos de 20/nov a 09/dez.
+const _PAGOS_MAQ = ['Pago', 'Aprovado', 'Pago na Entrega', 'Recebido'];
+const _chaveUnid = (u) => { const t = String(u || '').toLowerCase(); return t.includes('aleixo') ? 'aleixo' : t.includes('allegro') ? 'allegro' : t; };
+const _diaMz = (d) => d ? new Date(d).toLocaleDateString('en-CA', { timeZone: 'America/Manaus' }) : '';
+export function pedidosMaquinetaDoDia(orders, unidade, hoje) {
+  const k = _chaveUnid(unidade);
+  return (orders || []).filter(o => {
+    if (o.status === 'Cancelado' || !_PAGOS_MAQ.includes(o.paymentStatus)) return false;
+    const balcao = /balc/i.test(String(o.source || '')) && _chaveUnid(o.saleUnit || o.unit) === k;
+    if (balcao) return _diaMz(o.createdAt) === hoje;
+    const retirada = o.type === 'Retirada' && (_chaveUnid(o.pickupUnit) === k || _chaveUnid(o.unit) === k);
+    if (!retirada || o.mpPaymentId) return false;               // pago online → não é maquineta
+    if (/link/i.test(String(o.pagamentoQuitacao?.metodo || o.payment || ''))) return false;
+    return _diaMz(o.pagamentoQuitacao?.data || o.paymentApprovedAt || o.createdAt) === hoje;
+  });
+}
+function _previstoFormas(_pedidosIgnorado, unidade, hoje, bucket) {
   const prev = { Dinheiro: 0, Pix: 0, 'Cartão': 0, Outro: 0 };
-  for (const o of pedidos) {
+  for (const o of pedidosMaquinetaDoDia(S.orders || [], unidade, hoje)) {
     const splits = Array.isArray(o.paymentSplits) ? o.paymentSplits : [];
     if (splits.length) { for (const sp of splits) { const b = bucket(sp.method); if (b !== 'Dinheiro') prev[b] += Number(sp.amount) || 0; } continue; }
-    const b = bucket(o.payment);
+    const b = bucket(o.pagamentoQuitacao?.metodo || o.payment);
     if (b !== 'Dinheiro' && !/m[uú]ltiplo/i.test(String(o.payment || ''))) prev[b] += (o.total || 0);
   }
   const lista = dinheiroDoDia(S.orders || [], hoje);
