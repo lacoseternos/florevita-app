@@ -57,9 +57,10 @@ const _ehWhats = (o) => { const c = String(o.source || '').toLowerCase(); return
 // (abandonado, desistiu…), exceto pedido duplicado (o cliente já tem outro).
 const _ehDuplicado = (o) => /duplicad/i.test(String(o.motivoCancelamento || ''));
 function _podeRecuperar(o) {
-  if (o.status === 'Cancelado' && _ehDuplicado(o)) return false;
-  if (_ehSite(o)) return ['Aguardando', 'Cancelado'].includes(o.status);
-  if (!_ehWhats(o) || !['Aguardando', 'Cancelado'].includes(o.status)) return false;
+  // Marcia 09/dez: pedido CANCELADO não entra mais na Recuperação.
+  if (o.status === 'Cancelado' || /cancelad/i.test(String(o.status || ''))) return false;
+  if (_ehSite(o)) return o.status === 'Aguardando';
+  if (!_ehWhats(o) || o.status !== 'Aguardando') return false;
   if (!/^(aguardando pagamento|cancelado)$/i.test(String(o.paymentStatus || '').trim())) return false;
   return !/dinheiro|entrega|retirada|bemol|giuliana|ifood/i.test(String(o.payment || ''));
 }
