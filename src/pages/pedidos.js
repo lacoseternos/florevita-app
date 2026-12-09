@@ -353,7 +353,13 @@ if(typeof window !== 'undefined'){
   // Tenta editar um pedido. ADMIN, GERENTE e ATENDIMENTO editam DIRETO
   // (sem senha). Demais cargos (Producao/Expedicao/Financeiro/Entregador/
   // Contador) sao desafiados com senha 4 digitos.
+  // Marcia 09/dez: TODOS os cargos editam sem senha; antes de salvar aparece a
+  // caixa "Dados alterados — confirma?" (_confirmarAlteracoesPedido).
   window._tryEditOrder = (orderId) => {
+    S._modal = '';
+    showEditOrderModal(orderId);
+  };
+  window._tryEditOrderComSenha_antigo = (orderId) => {
     const u = S.user || {};
     const norm = s => String(s||'').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'');
     const role = norm(u.role);
@@ -1998,6 +2004,80 @@ function _lerCartoesExtrasModal(){
   })).filter(c => c.mensagem || c.para || c.de);
 }
 
+// ── CONFIRMAÇÃO DOS DADOS ALTERADOS (Marcia 09/dez) ───────────
+// Lista "campo: antes → depois" e só salva se a pessoa confirmar.
+const _EO_CAMPOS = [
+  ['status', 'Status'], ['type', 'Tipo'], ['pickupUnit', 'Loja de retirada'],
+  ['scheduledDate', 'Data'], ['scheduledPeriod', 'Turno'], ['scheduledTime', 'Horário (das)'], ['scheduledTimeEnd', 'Horário (até)'],
+  ['recipient', 'Destinatário'], ['recipientPhone', 'Telefone do destinatário'], ['identifyClient', 'Identificar remetente'],
+  ['deliveryStreet', 'Rua'], ['deliveryNumber', 'Número'], ['deliveryComplement', 'Complemento'], ['deliveryNeighborhood', 'Bairro'],
+  ['deliveryCity', 'Cidade'], ['deliveryReference', 'Referência'], ['deliveryZone', 'Zona de entrega'],
+  ['isCondominium', 'Condomínio'], ['condName', 'Nome do condomínio'], ['block', 'Bloco'], ['apt', 'Apartamento'],
+  ['payment', 'Forma de pagamento'], ['paymentStatus', 'Status do pagamento'], ['paymentOnDelivery', 'Pagar na entrega'],
+  ['trocoPara', 'Troco para', 'R$'], ['discount', 'Desconto', 'R$'], ['surcharge', 'Acréscimo', 'R$'], ['deliveryFee', 'Taxa de entrega', 'R$'],
+  ['total', 'Total', 'R$'], ['source', 'Canal de venda'], ['saleUnit', 'Unidade da venda'],
+  ['cardMessage', 'Mensagem do cartão'], ['cardDe', 'Cartão — de'], ['cardPara', 'Cartão — para'], ['notes', 'Observações'],
+  ['driverName', 'Entregador'], ['vendedorNome', 'Vendedor(a)'], ['montadorNome', 'Florista da montagem'],
+];
+function _eoValor(v, tipo, campo) {
+  if (tipo === 'R$') return $c(Number(v) || 0);
+  if (typeof v === 'boolean') return v ? 'Sim' : 'Não';
+  if (campo === 'scheduledDate' && v) { const d = String(v).slice(0, 10); return new Date(d + 'T12:00').toLocaleDateString('pt-BR'); }
+  const t = String(v ?? '').trim();
+  return t || '(vazio)';
+}
+function _eoMudancas(o, p) {
+  const out = [];
+  for (const [k, label, tipo] of _EO_CAMPOS) {
+    if (!(k in p) || p[k] === undefined) continue;
+    let antes = o[k], depois = p[k];
+    if (k === 'vendedorNome') antes = o.vendedorNome || o.createdByName || o.criadoPorNome || '';
+    if (k === 'deliveryReference') antes = o.deliveryReference || o.reference || '';
+    if (k === 'scheduledDate') { antes = String(antes || '').slice(0, 10); depois = String(depois || '').slice(0, 10); }
+    if (k === 'identifyClient') antes = antes !== false;
+    if (k === 'isCondominium') antes = !!antes;
+    // Preenchidos sozinhos pelo formulário quando estavam vazios: não é alteração da pessoa.
+    if ((k === 'deliveryCity' || k === 'deliveryZone') && !String(antes || '').trim()) continue;
+    if (tipo === 'R$') { if (Math.abs((Number(antes) || 0) - (Number(depois) || 0)) < 0.005) continue; }
+    else if (_eoValor(antes, tipo, k) === _eoValor(depois, tipo, k)) continue;
+    out.push({ label, antes: _eoValor(antes, tipo, k), depois: _eoValor(depois, tipo, k) });
+  }
+  (p.items || []).forEach((it, i) => {
+    const old = (o.items || [])[i];
+    if (old && Number(old.qty || 1) !== Number(it.qty || 1)) {
+      out.push({ label: 'Qtd. ' + (it.name || it.nome || it.productName || 'item ' + (i + 1)), antes: String(old.qty || 1), depois: String(it.qty || 1) });
+    }
+  });
+  return out;
+}
+function _confirmarAlteracoesPedido(o, payload) {
+  const mud = _eoMudancas(o, payload);
+  return new Promise(resolve => {
+    const wrap = document.createElement('div');
+    wrap.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:10050;display:flex;align-items:center;justify-content:center;padding:14px;';
+    const linhas = mud.length
+      ? mud.map(m => `<div style="padding:8px 0;border-bottom:1px solid #F1F5F9;font-size:13px;">
+          <div style="font-weight:700;color:#334155;">${esc(m.label)}</div>
+          <div><s style="color:#94A3B8;">${esc(m.antes)}</s> → <b style="color:#065F46;">${esc(m.depois)}</b></div></div>`).join('')
+      : '<div style="font-size:13px;color:#64748B;padding:8px 0;">Nenhum dado principal foi alterado. Salvar mesmo assim?</div>';
+    wrap.innerHTML = `<div style="background:#fff;border-radius:12px;max-width:440px;width:100%;max-height:85vh;display:flex;flex-direction:column;box-shadow:0 20px 50px rgba(0,0,0,.3);">
+      <div style="padding:14px 18px;border-bottom:1px solid #E2E8F0;font-weight:800;font-size:16px;">✏️ Dados alterados — pedido ${esc(fmtOrderNum(o))}</div>
+      <div style="padding:6px 18px;overflow-y:auto;">${linhas}</div>
+      <div style="padding:12px 18px;border-top:1px solid #E2E8F0;display:flex;gap:10px;justify-content:flex-end;">
+        <button type="button" data-eoc="nao" class="btn btn-ghost" style="padding:10px 16px;">Voltar e revisar</button>
+        <button type="button" data-eoc="sim" class="btn btn-primary" style="padding:10px 16px;font-weight:800;">✅ Confirmar</button>
+      </div></div>`;
+    const fim = (ok) => { wrap.remove(); resolve(ok); };
+    wrap.addEventListener('click', e => {
+      const b = e.target.closest('[data-eoc]');
+      if (b) fim(b.dataset.eoc === 'sim');
+      else if (e.target === wrap) fim(false);
+    });
+    document.body.appendChild(wrap);
+    wrap.querySelector('[data-eoc="sim"]')?.focus();
+  });
+}
+
 // ── EDITAR PEDIDO (modal completo) ────────────────────────────
 // ── 📸 Fotos da polaroid na edição do pedido (Marcia 25/nov) ──────────
 // Tirar, trocar ou adicionar fotos. Vão junto quando salvar o pedido.
@@ -3602,6 +3682,9 @@ export async function showEditOrderModal(orderId){
         // Não é persistido — o backend lê e remove.
         _editOrigin: 'modal',
       };
+
+      // Marcia 09/dez: mostra o que mudou e pede confirmação antes de salvar.
+      if (!(await _confirmarAlteracoesPedido(o, payload))) return;
 
       S._modal=''; S.loading=true; try{render();}catch(e){}
       try{
