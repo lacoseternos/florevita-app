@@ -1305,6 +1305,13 @@ function bindPageActions(){
         if (['Aprovado','Pago','Pago na Entrega','Recebido'].includes(val) && val !== _antigoPg) {
           if (!(await window.aprovarComSenha(_ordPg))) { sel.value = _antigoPg || ''; render(); return; }
         }
+        // Aprovado → Cancelado: estornado ou crédito na loja? (Marcia 09/dez)
+        let _destPg = null;
+        { const cc = await import('./services/creditoCliente.js');
+          if (cc.precisaPerguntarDestino(_antigoPg, val)) {
+            _destPg = await cc.perguntarDestinoPagamentoCancelado(_ordPg);
+            if (!_destPg) { sel.value = _antigoPg || ''; render(); return; }
+          } }
         const colorMap = {
           'Aprovado':'background:#D1FAE5;color:#065F46;border-color:#A7F3D0;',
           'Ag. Pagamento':'background:#FEF3C7;color:#92400E;border-color:#FDE68A;',
@@ -1312,9 +1319,10 @@ function bindPageActions(){
         };
         sel.style.cssText = (colorMap[val]||'')+' border:1px solid;border-radius:20px;padding:3px 8px;font-size:10px;font-weight:600;cursor:pointer;outline:none;';
         try {
-          await PUT('/orders/'+id, {paymentStatus: val});
+          const _extraPg = _destPg ? { pagamentoCanceladoDestino: _destPg.destino, pagamentoCanceladoValorCredito: _destPg.valor || 0, pagamentoCanceladoPor: S.user?.name || '', pagamentoCanceladoEm: new Date().toISOString() } : {};
+          await PUT('/orders/'+id, {paymentStatus: val, ..._extraPg});
           const order = S.orders.find(o=>o._id===id);
-          if(order) order.paymentStatus = val;
+          if(order) Object.assign(order, { paymentStatus: val, ..._extraPg });
           invalidateCache('orders');
           toast('Pagamento atualizado: '+val);
           render();
@@ -3697,8 +3705,15 @@ function bindPageActions(){
         if (['Aprovado','Pago','Pago na Entrega','Recebido'].includes(novo)) {
           if (!(await window.aprovarComSenha(order))) { sel.value = antigo; return; }
         }
+        // Aprovado → Cancelado: estornado ou crédito na loja? (Marcia 09/dez)
+        let _dest = null;
+        { const cc = await import('./services/creditoCliente.js');
+          if (cc.precisaPerguntarDestino(antigo, novo)) {
+            _dest = await cc.perguntarDestinoPagamentoCancelado(order);
+            if (!_dest) { sel.value = antigo; return; }
+          } }
         try {
-          const updated = await PUT('/orders/' + orderId, { paymentStatus: novo });
+          const updated = await PUT('/orders/' + orderId, { paymentStatus: novo, ...(_dest ? { pagamentoCanceladoDestino: _dest.destino, pagamentoCanceladoValorCredito: _dest.valor || 0, pagamentoCanceladoPor: S.user?.name || '', pagamentoCanceladoEm: new Date().toISOString() } : {}) });
           // Atualiza estado local com o objeto retornado pelo backend
           if (updated && updated._id) {
             S.orders = S.orders.map(o => o._id === orderId ? { ...o, ...updated } : o);

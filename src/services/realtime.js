@@ -94,6 +94,11 @@ export function startRealtime() {
     _backoffMs = 1000; // reset backoff em conexao bem-sucedida
     // Pedidos de correção do ponto: contador no menu da gerência (Marcia 09/dez).
     import('../pages/pontoCorrecoes.js').then(m => m.carregarCorrecoesPonto?.(true)).catch(() => {});
+    // Créditos aguardando aprovação: contador no menu da gerência (Marcia 09/dez).
+    import('./creditoCliente.js').then(m => m.carregarCreditosPendentes?.(true)).catch(() => {});
+  });
+  _es.addEventListener('credito:atualizado', () => {
+    import('./creditoCliente.js').then(m => m.carregarCreditosPendentes?.(true)).catch(() => {});
   });
 
   _es.addEventListener('order:created', (e) => {

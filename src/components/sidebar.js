@@ -38,7 +38,7 @@ export function renderSidebar(navExterno){
   const navHtml = nav.map(n=>{
     let sh='';
     if(n.s!==lastS){lastS=n.s;sh=`<div class="sb-sec">${n.s}</div>`;}
-    return `${sh}<div class="sb-item ${S.page===n.k?'active':''}" data-page="${n.k}"><span class="sb-icon">${n.i}</span><span class="sb-label">${n.l}</span>${n.k==='ponto'&&S._pontoCorrPend>0?`<span title="Pedidos de correção aguardando" style="margin-left:auto;background:#F59E0B;color:#fff;border-radius:99px;padding:0 7px;font-size:11px;font-weight:800;">${S._pontoCorrPend}</span>`:''}</div>`;
+    return `${sh}<div class="sb-item ${S.page===n.k?'active':''}" data-page="${n.k}"><span class="sb-icon">${n.i}</span><span class="sb-label">${n.l}</span>${n.k==='ponto'&&S._pontoCorrPend>0?`<span title="Pedidos de correção aguardando" style="margin-left:auto;background:#F59E0B;color:#fff;border-radius:99px;padding:0 7px;font-size:11px;font-weight:800;">${S._pontoCorrPend}</span>`:''}${n.k==='clientes'&&(S._credPend||[]).length>0?`<span title="Créditos aguardando aprovação" style="margin-left:auto;background:#F59E0B;color:#fff;border-radius:99px;padding:0 7px;font-size:11px;font-weight:800;">${S._credPend.length}</span>`:''}</div>`;
   }).join('');
 
   return`

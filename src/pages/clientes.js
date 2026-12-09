@@ -5,7 +5,7 @@ import { toast } from '../utils/helpers.js';
 import { can } from '../services/auth.js';
 import { invalidateCache } from '../services/cache.js';
 import { isVendaRealizada } from '../utils/sales.js';
-import { cartaoCreditoHTML } from '../services/creditoCliente.js';
+import { cartaoCreditoHTML, htmlCreditosPendentes } from '../services/creditoCliente.js';
 
 // ── CSV/JSON Import/Export helpers ────────────────────────────
 function toCSV(rows, columns){
@@ -440,8 +440,8 @@ window.cliRecarregarResumo = () => { _ins = null; _carregarInsights(true); rende
 window._cliHistToggle = () => { S._cliHistTodos = !S._cliHistTodos; render(); };
 export function renderClientes(){
   const q = (S._clientSearch||'').trim();
-  if (!S._clientSel && q.length < 2) return _cabecalhoClientes() + _painelResumoClientes();
-  return _renderBuscaEDetalhe();
+  if (!S._clientSel && q.length < 2) return htmlCreditosPendentes() + _cabecalhoClientes() + _painelResumoClientes();
+  return htmlCreditosPendentes() + _renderBuscaEDetalhe();
 }
 
 function _renderBuscaEDetalhe(){
