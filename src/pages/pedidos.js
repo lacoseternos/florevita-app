@@ -2855,9 +2855,16 @@ export async function showEditOrderModal(orderId){
       const orderIdSel = document.getElementById('eo-cli-search-btn')?.dataset?.eoOrderId;
       if (inp) {
         let _t = null;
+        // Marcia 09/dez: além dos clientes carregados no navegador (só os
+        // recentes), busca no SERVIDOR — acha clientes antigos também.
+        const _eoCliMap = new Map((S.clients || []).map(c => [String(c._id), c]));
+        let _eoBuscaSeq = 0;
         inp.addEventListener('input', () => {
           clearTimeout(_t);
-          _t = setTimeout(() => {
+          _t = setTimeout(() => _eoBuscar(), 300);
+        });
+        const _eoBuscar = (doServidor = null) => {
+          {
             const v = inp.value.trim().toLowerCase();
             const digits = v.replace(/\D/g,'');
             const isNum = digits.length >= 3;
@@ -2868,13 +2875,28 @@ export async function showEditOrderModal(orderId){
                 const cnpj = String(c.cnpj||'').replace(/\D/g,'');
                 return phone.includes(digits) || cpf.includes(digits) || cnpj.includes(digits);
               }
-              return String(c.name||c.nome||'').toLowerCase().includes(v);
+              const sn = s => String(s||'').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'');
+              return sn(c.name||c.nome).includes(sn(v));
             }).slice(0, 10);
+            // Junta o que veio do servidor (sem repetir) — servidor primeiro não, locais primeiro.
+            if (doServidor) {
+              const ja = new Set(matches.map(c => String(c._id)));
+              for (const c of doServidor) if (!ja.has(String(c._id))) { matches.push(c); ja.add(String(c._id)); }
+            }
+            for (const c of matches) _eoCliMap.set(String(c._id), c);
             const box = document.getElementById('eo-cli-results');
             if (!box) return;
             if (!v) { box.innerHTML = '<div style="font-size:11px;color:#94A3B8;padding:8px;">Digite pra buscar...</div>'; return; }
-            if (!matches.length) { box.innerHTML = '<div style="font-size:11px;color:#94A3B8;padding:8px;">Nenhum cliente encontrado.</div>'; return; }
-            box.innerHTML = matches.map(c => {
+            // Dispara a busca no servidor (uma vez por texto digitado).
+            if (!doServidor && v.length >= 2) {
+              const seq = ++_eoBuscaSeq;
+              GET('/clients/buscar?q=' + encodeURIComponent(inp.value.trim()) + '&limit=30')
+                .then(l => { if (seq === _eoBuscaSeq && Array.isArray(l)) _eoBuscar(l); })
+                .catch(() => { if (seq === _eoBuscaSeq) _eoBuscar([]); });
+            }
+            const buscando = !doServidor && v.length >= 2;
+            if (!matches.length) { box.innerHTML = '<div style="font-size:11px;color:#94A3B8;padding:8px;">' + (buscando ? '⏳ Buscando em todos os clientes…' : 'Nenhum cliente encontrado.') + '</div>'; return; }
+            box.innerHTML = (buscando ? '<div style="font-size:10.5px;color:#94A3B8;padding:4px 10px;">⏳ Buscando também nos clientes antigos…</div>' : '') + matches.slice(0, 40).map(c => {
               const nome = c.name || c.nome || '—';
               const tel  = c.phone || c.telefone || '';
               const cpf  = c.cpf || c.cnpj || '';
@@ -2889,7 +2911,7 @@ export async function showEditOrderModal(orderId){
             box.querySelectorAll('[data-eo-cli-pick]').forEach(row => {
               row.addEventListener('click', async () => {
                 const newCliId = row.dataset.eoCliPick;
-                const cli = (S.clients||[]).find(c => String(c._id) === String(newCliId));
+                const cli = _eoCliMap.get(String(newCliId)) || (S.clients||[]).find(c => String(c._id) === String(newCliId));
                 if (!cli || !orderIdSel) return;
                 if (!confirm(`Vincular "${cli.name||cli.nome}" a este pedido?`)) return;
                 try {
@@ -2912,8 +2934,8 @@ export async function showEditOrderModal(orderId){
                 }
               });
             });
-          }, 200);
-        });
+          }
+        };
       }
     }
 
