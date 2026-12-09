@@ -80,6 +80,7 @@ export function entregaAindaPossivel(o, agora = Date.now()) {
 }
 export function pedidosParaResgate(orders, agora = Date.now()) {
   const pagoDepois = {}, ultimo = new Map();
+  const hojeMz = new Date(agora - 4 * 3600e3).toISOString().slice(0, 10);
   for (const o of orders || []) { const f = _foneResg(o); if (f && _pagoResg(o)) pagoDepois[f] = Math.max(pagoDepois[f] || 0, +new Date(o.createdAt)); }
   for (const o of orders || []) {
     const f = _foneResg(o), t = +new Date(o.createdAt);
@@ -87,10 +88,14 @@ export function pedidosParaResgate(orders, agora = Date.now()) {
     // Data de entrega já passou: ainda vale chamar (dá pra reagendar), por até 7 dias.
     // Marcia (08/dez): entra com 10 min sem pagamento (antes eram 30).
     if (agora - t < 10 * 60000 || agora - t > 7 * 864e5 || (pagoDepois[f] || 0) >= t) continue;
+    // Marcia 09/dez: entrega em dia que já passou não tem mais o que recuperar —
+    // só pedidos com entrega de HOJE em diante (sem data, entra).
+    const dia = String(o.scheduledDate || '').slice(0, 10);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(dia) && dia < hojeMz) continue;
     if (!ultimo.has(f) || +new Date(ultimo.get(f).createdAt) < t) ultimo.set(f, o);
   }
-  // Marcia (08/dez): mensagem copiada = cliente já chamado → sai da lista.
-  return new Set([...ultimo.values()].filter(o => !o.resgateChamadoEm).map(o => String(o._id)));
+  // Marcia 09/dez: o copiado CONTINUA na lista (botão cinza + quem copiou).
+  return new Set([...ultimo.values()].map(o => String(o._id)));
 }
 // Pedidos da Flower Friday sem pagamento (15 min+), 1 por cliente, entrega ainda possível.
 export function pedidosParaResgateFF(orders, agora = Date.now()) {
@@ -153,7 +158,10 @@ function tabelaResgate(lista) {
 }
 function botaoResgate(o) {
   const hm = o.resgateChamadoEm ? new Date(o.resgateChamadoEm).toLocaleString('pt-BR', { timeZone: 'America/Manaus', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
-  return `<div style="white-space:nowrap;"><button type="button" class="btn btn-primary btn-xs" onclick="event.stopPropagation();window.resgateCopiar('${o._id}')">📋 Copiar mensagem</button>${hm ? `<div style="font-size:10px;color:#15803D;font-weight:700;margin-top:3px;">✅ ${esc(o.resgateChamadoPor || '')} copiou ${hm}</div>` : ''}</div>`;
+  // Marcia 09/dez: já copiado = botão cinza e travado (não chamar o cliente 2x);
+  // pendente = verde.
+  if (hm) return `<div style="white-space:nowrap;"><button type="button" class="btn btn-xs" disabled style="background:#E5E7EB;color:#6B7280;border:1px solid #D1D5DB;cursor:not-allowed;">✔️ Mensagem copiada</button><div style="font-size:10px;color:#6B7280;font-weight:700;margin-top:3px;">${esc(o.resgateChamadoPor || 'Alguém')} copiou em ${hm}</div></div>`;
+  return `<div style="white-space:nowrap;"><button type="button" class="btn btn-xs" style="background:#16A34A;color:#fff;border:1px solid #15803D;" onclick="event.stopPropagation();window.resgateCopiar('${o._id}')">📋 Copiar mensagem</button></div>`;
 }
 const _chaveOcultas = () => 'fv_ocultar_vendas_' + String(S.user?._id || S.user?.id || '');
 function _vendasOcultas() { try { return localStorage.getItem(_chaveOcultas()) === '1'; } catch (_) { return false; } }
@@ -163,6 +171,7 @@ window.pedOcultarVendas = (on) => {
 };
 window.resgateCopiar = async (id) => {
   const o = (S.orders || []).find(x => String(x._id) === String(id)); if (!o) return;
+  if (o.resgateChamadoEm) return toast('Essa mensagem já foi copiada por ' + (o.resgateChamadoPor || 'outra pessoa') + '.', true);
   // Flower Friday: busca o pedido completo (preço pago de cada item) pro riscado.
   let base = o;
   if (_ehFF(o)) { try { const full = await GET('/orders/' + id); if (full && Array.isArray(full.items)) base = { ...o, items: full.items }; } catch (_) {} }
