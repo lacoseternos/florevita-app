@@ -194,7 +194,7 @@ function _horaRegistrada(date, campo) {
   return r?.[campo] || '';
 }
 function _abrirModal(html) {
-  S._modal = `<div class="mo" id="mo"><div class="mo-box" style="max-width:460px;" onclick="event.stopPropagation()">${html}</div></div>`;
+  S._modal = `<div class="mo" id="mo"><div class="mo-box" style="max-width:460px;">${html}</div></div>`;
   import('../main.js').then(m => m.render()).catch(() => {});
 }
 function _fecharModal() {
@@ -332,11 +332,13 @@ async function _acao(btn) {
 
 if (typeof document !== 'undefined' && !window.__pontoCorrBind) {
   window.__pontoCorrBind = true;
+  // Fase de CAPTURA: roda antes de qualquer stopPropagation da janela (Marcia 09/dez:
+  // o botão Enviar pedido não fazia nada porque o clique era barrado na janela).
   document.addEventListener('click', (e) => {
     const b = e.target.closest?.('[data-pc]');
     if (b) { e.preventDefault(); _acao(b); return; }
     if (e.target.id === 'mo' && document.getElementById('pc-date') || e.target.id === 'mo' && document.getElementById('pc-obs')) _fecharModal();
-  });
+  }, true);
   document.addEventListener('change', (e) => {
     if (e.target.id === 'pc-date' || e.target.id === 'pc-campo') {
       const inp = document.getElementById('pc-hora'); if (inp) inp.value = '';
