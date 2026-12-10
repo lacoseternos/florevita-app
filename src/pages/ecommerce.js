@@ -618,7 +618,7 @@ ${tab==='site'?`
           <th style="padding:6px;text-align:left;">Dia</th>
           <th style="padding:6px;text-align:center;">🌅 Manhã<br><span style="font-size:9px;color:var(--muted);font-weight:400;">08:00–12:30</span></th>
           <th style="padding:6px;text-align:center;">☀️ Tarde<br><span style="font-size:9px;color:var(--muted);font-weight:400;">12:30–18:00</span></th>
-          <th style="padding:6px;text-align:center;">🌙 Noite<br><span style="font-size:9px;color:var(--muted);font-weight:400;">18:00–19:00</span></th>
+          <th style="padding:6px;text-align:center;">🌙 Noite<br><span style="font-size:9px;color:var(--muted);font-weight:400;">18:00–20:00</span></th>
         </tr></thead>
         <tbody>
           ${[

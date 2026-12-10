@@ -1,3 +1,4 @@
+import { previsaoEntregaSite } from '../utils/previsaoEntrega.js';
 import { S } from '../state.js';
 import { $c, $d, sc, ini, esc, PAY_STATUS_COLORS, PAY_STATUS_OPTIONS, paymentStatusBadge, normalizePaymentStatus } from '../utils/formatters.js';
 import { toast, searchOrders } from '../utils/helpers.js';
@@ -347,7 +348,11 @@ export function renderDashboard(){
     const bg   = isSpecific ? 'rgba(16,185,129,.12)' : 'rgba(245,158,11,.15)';
     const brd  = isSpecific ? 'rgba(16,185,129,.4)'  : 'rgba(245,158,11,.4)';
     const inputStyle = `width:50px;padding:0;border:none;font-family:'DM Sans',sans-serif;font-size:12px;font-weight:800;color:${clr};background:transparent;outline:none;text-align:center;-webkit-appearance:none;cursor:pointer;`;
-    return `<div title="${isSpecific?'Horario especifico definido':'Sem horario especifico — clique para definir'}"
+    // Marcia 10/dez: pedido do site sem horário específico mostra a previsão
+    // (mesma da comanda): janela de 1h, até 3h depois do pagamento.
+    const _prev = !isSpecific ? previsaoEntregaSite(o) : null;
+    const prevHtml = _prev ? `<div title="Previsão de entrega do site (até 3h após o pagamento)" style="font-size:10.5px;font-weight:800;color:#1D4ED8;background:#DBEAFE;border-radius:999px;padding:1px 8px;margin-bottom:3px;white-space:nowrap;display:inline-block;">🕒 Entrega prevista ${_prev.texto}</div><br>` : '';
+    return prevHtml + `<div title="${isSpecific?'Horario especifico definido':'Sem horario especifico — clique para definir'}"
       style="display:inline-flex;align-items:center;gap:0;padding:4px 8px;background:${bg};border:1px solid ${brd};border-radius:8px;font-weight:800;color:${clr};">
       <span style="font-size:12px;">(</span>
       <input type="time" data-time-start="${o._id}" value="${t1}" style="${inputStyle}"/>

@@ -1,3 +1,4 @@
+import { previsaoEntregaSite } from '../utils/previsaoEntrega.js';
 import { S, API } from '../state.js';
 import { $c } from '../utils/formatters.js';
 import { GET, PUT } from '../services/api.js';
@@ -502,7 +503,7 @@ function _printComandaInternal(orderId, opts){
   const _ehSite = /(e-?comm|site)/i.test(String(o.source || ''));
   let siteTopBar = '', siteEstimativaTxt = '';
   if (_ehSite) {
-    const TW = { manha:[480,750,'08:00','12:30','Manh\u00E3'], tarde:[750,1080,'12:30','18:00','Tarde'], noite:[1080,1140,'18:00','19:00','Noite'] };
+    const TW = { manha:[480,750,'08:00','12:30','Manh\u00E3'], tarde:[750,1080,'12:30','18:00','Tarde'], noite:[1080,1200,'18:00','20:00','Noite'] };
     const _tk = (() => { const s=String(o.scheduledPeriod||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036F]/g,''); if(s.includes('manh'))return'manha'; if(s.includes('tard'))return'tarde'; if(s.includes('noit'))return'noite'; return ''; })();
     let horaCompra = '\u2014', compraMin = null;
     try {
@@ -513,8 +514,11 @@ function _printComandaInternal(orderId, opts){
     const diaEntrega = String(o.scheduledDate || '').slice(0,10);
     const mesmoDia = diaCompra && diaEntrega && diaCompra === diaEntrega;
     const _hm = (min) => String(Math.floor(min/60)).padStart(2,'0')+':'+String(min%60).padStart(2,'0');
+    const _prev = previsaoEntregaSite(o); // Marcia 10/dez: janela de 1h, at\u00E9 3h ap\u00F3s o pagamento
     if (o.scheduledTime && o.scheduledTime !== '00:00') {
       siteEstimativaTxt = 'hor\u00E1rio espec\u00EDfico ' + UC(horario);
+    } else if (_prev && _prev.mesmoDia) {
+      siteEstimativaTxt = _prev.texto + ' (prazo 3h)';
     } else if (_tk && TW[_tk]) {
       const [ini, fim, iLbl, fLbl, nome] = TW[_tk];
       if (mesmoDia && compraMin != null) {
