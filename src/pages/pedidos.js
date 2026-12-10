@@ -75,7 +75,7 @@ export function entregaAindaPossivel(o, agora = Date.now()) {
   const min = m.getUTCHours() * 60 + m.getUTCMinutes();
   const hm = (s) => { const x = /^(\d{1,2}):(\d{2})/.exec(String(s || '')); return x ? +x[1] * 60 + +x[2] : null; };
   const per = String(o.scheduledPeriod || '').toLowerCase();
-  const limite = hm(o.scheduledTimeEnd) ?? hm(o.scheduledTime) ?? (/manh/.test(per) ? 750 : /noite/.test(per) ? 1140 : 1080);
+  const limite = hm(o.scheduledTimeEnd) ?? hm(o.scheduledTime) ?? (/manh/.test(per) ? 750 : /noite/.test(per) ? 1200 : 1080);
   return min < limite;
 }
 export function pedidosParaResgate(orders, agora = Date.now()) {
