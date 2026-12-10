@@ -2467,3 +2467,29 @@ export function imprimirCartoesDePedidos(pedidos, origemLabel = 'Datas Comemorat
   // ligar via Configuracoes se quiser. Template manda.
   imprimirCartoes(lista, { origem: origemLabel });
 }
+
+// ── 💌 CARTÃO DE UM PEDIDO NO MODELO CERTO (Marcia 10/dez/2026) ──────────
+// Botão 💌 do Dashboard/Expedição: escolhe o formato pelos itens do pedido.
+//   Pergaminho no carrinho  → A4 inteiro (tamanho do pergaminho)
+//   Cartão médio no carrinho → Médio (½ A4)
+//   Senão                    → Horizontal (cartão + a imagem padrão ao lado)
+export function formatoCartaoDoPedido(o) {
+  const nomes = (o?.items || []).map(i => String(i?.name || i?.nome || '')).join(' | ');
+  if (/pergaminho/i.test(nomes)) return 'a4';
+  if (/cart[aã]o\s+m[eé]dio/i.test(nomes)) return 'medio';
+  return 'horizontal';
+}
+export function imprimirCartaoDoPedido(o) {
+  if (!o) return toast('❌ Pedido não encontrado', true);
+  const formatoId = formatoCartaoDoPedido(o);
+  const temPrincipal = o.cardBlank || String(o.cardMessage || '').trim() || _temCardDePara(o);
+  const lista = [...(temPrincipal ? [{
+    msg: _msgComDePara(o, formatoId),
+    formatoId,
+    pedido: o.orderNumber || o.numero || '',
+    para: '', de: '',
+    orderCode: o.orderNumber || o.numero || String(o._id || '').slice(-4),
+  }] : []), ..._cartoesExtrasParaImprimir(o, formatoId)];
+  if (!lista.length) return toast('❌ Esse pedido não tem mensagem de cartão', true);
+  imprimirCartoes(lista, { origem: 'Pedido ' + (o.orderNumber || '') });
+}

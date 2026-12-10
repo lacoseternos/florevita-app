@@ -96,6 +96,27 @@ export function mensagemSistema(o) {
   ]);
 }
 
+// 📋 Resumo do pedido pelo botão da janela do pedido (Marcia 10/dez): mesma
+// mensagem do aviso "Copiar /sistema", sem esperar o aviso aparecer.
+export async function copiarResumoPedido(id) {
+  const o = (S.orders || []).find(y => String(y._id) === String(id)) || {};
+  let full = o; try { const r = await GET('/orders/' + id); if (r && r._id) full = { ...o, ...r }; } catch (_) {}
+  if (!full._id) return toast('Pedido não encontrado', true);
+  const atendente = String(S.user?.name || S.user?.nome || '').trim().split(/\s+/)[0];
+  if (!(await _copiar(ehSite(full) ? mensagemSite(full, atendente) : mensagemSistema(full)))) return toast('Não consegui copiar', true);
+  toast('✅ Resumo copiado — cole na conversa do cliente.');
+  const pago = PAGO.has(String(full.paymentStatus || '').trim().toLowerCase());
+  if (pago && !full.confirmacaoCopiadaEm) {
+    try {
+      const por = S.user?.name || S.user?.nome || '', em = new Date().toISOString();
+      await PUT('/orders/' + id, { confirmacaoCopiadaEm: em, confirmacaoCopiadaPor: por });
+      const x = (S.orders || []).find(y => String(y._id) === String(id)); if (x) { x.confirmacaoCopiadaEm = em; x.confirmacaoCopiadaPor = por; }
+      document.querySelector(`[data-pag-aprov="${id}"]`)?.remove();
+    } catch (_) {}
+  }
+}
+
+
 async function _copiar(txt) {
   try { await navigator.clipboard.writeText(txt); return true; }
   catch (_) { const t = document.createElement('textarea'); t.value = txt; document.body.appendChild(t); t.select(); let ok = false; try { ok = document.execCommand('copy'); } catch (e) {} t.remove(); return ok; }

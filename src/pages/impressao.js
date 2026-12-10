@@ -30,7 +30,16 @@ function applyLabelVars(texto, o, empresa, whats){
 }
 
 // ── PRINT CARD ──────────────────────────────────────────────────
-export function printCard(orderId){
+// Marcia 10/dez: o 💌 imprime no MODELO DA LOJA (módulo Cartões), escolhendo
+// o formato pelos itens (pergaminho / cartão médio / horizontal).
+export async function printCard(orderId){
+  const o = S.orders.find(x=>x._id===orderId);
+  if(!o) return toast('❌ Pedido não encontrado');
+  const m = await import('./cartoes.js');
+  return m.imprimirCartaoDoPedido(o);
+}
+// Modelo antigo (rosa) — não é mais usado pelos botões.
+export function printCardAntigo(orderId){
   const o = S.orders.find(x=>x._id===orderId);
   if(!o) return toast('\u274C Pedido n\u00e3o encontrado');
   const cfg = JSON.parse(localStorage.getItem('fv_config')||'{}');

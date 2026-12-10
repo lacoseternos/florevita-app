@@ -1768,9 +1768,34 @@ function _renderOrderLogsTimeline(o) {
 // Marcia (20/05): visualizar pedido em tela inteira com aba de logs
 // mostrando criação, mudanças de status, aprovação de pagamento,
 // expedição, entrega — quem fez e quando.
+window.copiarResumoPedido = (id) => import('../services/pagamentoAprovadoAlert.js').then(m => m.copiarResumoPedido(id)).catch(e => toast('Erro: ' + (e.message || ''), true));
 export function showOrderViewModal(orderId){
   const o = S.orders.find(x=>x._id===orderId);
   if(!o) return toast('❌ Pedido não encontrado');
+  // Marcia 10/dez: a lista vem "leve" (sem alguns campos de endereço etc.).
+  // Busca o pedido completo 1x e redesenha — assim os detalhes não somem.
+  S._viewOrderId = orderId;
+  if (!o._viewFull) {
+    o._viewFull = true;
+    GET('/orders/' + orderId).then(r => {
+      if (!r || !r._id) return;
+      const cur = S.orders.find(x => x._id === orderId);
+      if (cur) Object.assign(cur, r, { _viewFull: true });
+      if (S._viewOrderId === orderId && document.getElementById('vo-body')) {
+        const sc0 = document.getElementById('vo-body')?.scrollTop || 0;
+        showOrderViewModal(orderId);
+        setTimeout(() => { const b = document.getElementById('vo-body'); if (b) b.scrollTop = sc0; }, 0);
+      }
+    }).catch(() => { o._viewFull = false; });
+  }
+  // Endereço completo montado das partes (igual à comanda).
+  const _endTipo = String(o.type || o.tipo || '').toLowerCase();
+  const _ehRetirada = /retirada/.test(_endTipo), _ehBalcao = /balc/.test(_endTipo);
+  const _endRua = [o.deliveryStreet, o.deliveryNumber ? 'nº ' + o.deliveryNumber : '', o.deliveryComplement].filter(Boolean).join(', ');
+  const _endBairro = o.deliveryNeighborhood || o.deliveryZone || '';
+  const _endLinha = _endRua ? [_endRua, _endBairro, o.deliveryCity || 'Manaus'].filter(Boolean).join(' — ') : (o.deliveryAddress || (_endBairro ? _endBairro + ' — Manaus' : ''));
+  const _endRef = o.deliveryReference || o.reference || '';
+  const _endCep = o.deliveryZip || o.deliveryCep || o.cep || '';
 
   const statusColors = {
     'Aguardando':'#F1F5F9','Em preparo':'#FEF3C7','Pronto':'#DBEAFE',
@@ -1853,13 +1878,20 @@ export function showOrderViewModal(orderId){
   </div>
 
   <!-- Endereco -->
-  ${o.deliveryAddress?`
+  ${_ehRetirada ? `
+  <div style="background:#FFF7ED;border-radius:10px;padding:12px;margin-bottom:14px;border:1px solid #FED7AA;">
+    <div style="font-size:10px;font-weight:700;color:#C2410C;text-transform:uppercase;letter-spacing:1px;margin-bottom:5px;">🏪 Retirada na loja</div>
+    <div style="font-weight:700;color:#7C2D12">${esc(labelUnidade(normalizeUnidade(o.pickupUnit || o.unit || '')) || o.pickupUnit || o.unit || '—')}</div>
+  </div>` : (!_ehBalcao && !_endLinha) ? `
+  <div style="background:#FEF2F2;border-radius:10px;padding:12px;margin-bottom:14px;border:1px solid #FECACA;font-size:12px;color:#991B1B;font-weight:700;">📍 Pedido sem endereço de entrega cadastrado — confira com o cliente.</div>` : ''}
+  ${(_endLinha && !_ehRetirada)?`
   <div style="background:#EEF2FF;border-radius:10px;padding:12px;margin-bottom:14px;border:1px solid #C7D2FE;">
     <div style="font-size:10px;font-weight:700;color:#4338CA;text-transform:uppercase;letter-spacing:1px;margin-bottom:5px;">📍 Endereço de Entrega</div>
-    <div style="font-weight:600;color:#1E1B4B">${o.deliveryAddress}</div>
-    ${o.condName?`<div style="font-size:12px;color:#4338CA;margin-top:3px;">🏢 ${o.condName}${o.block?' — Bloco '+o.block:''} ${o.apt?'Ap '+o.apt:''}</div>`:''}
-    ${o.reference?`<div style="font-size:11px;color:#6366F1;margin-top:2px;">Ref: ${o.reference}</div>`:''}
-    <a href="https://www.google.com/maps/dir/?api=1&origin=-3.0379889,-59.9516336&destination=${encodeURIComponent(o.deliveryAddress)}" target="_blank"
+    <div style="font-weight:600;color:#1E1B4B">${esc(_endLinha)}</div>
+    ${_endCep?`<div style="font-size:11px;color:#4338CA;margin-top:2px;">CEP ${esc(_endCep)}</div>`:''}
+    ${(o.condName||o.block||o.apt)?`<div style="font-size:12px;color:#4338CA;margin-top:3px;">🏢 ${esc(o.condName||'Condomínio')}${o.block?' — Bloco '+esc(o.block):''} ${o.apt?'Ap '+esc(o.apt):''}</div>`:''}
+    ${_endRef?`<div style="font-size:11px;color:#6366F1;margin-top:2px;">Ref: ${esc(_endRef)}</div>`:''}
+    <a href="https://www.google.com/maps/dir/?api=1&origin=-3.0379889,-59.9516336&destination=${encodeURIComponent(_endLinha)}" target="_blank"
       style="display:inline-flex;align-items:center;gap:6px;margin-top:8px;background:#4F46E5;color:#fff;padding:8px 12px;border-radius:8px;text-decoration:none;font-size:12px;font-weight:600;">
       🗺️ Ver no Maps
     </a>
@@ -1945,7 +1977,7 @@ export function showOrderViewModal(orderId){
   <div class="mo-foot" style="padding:14px 22px;border-top:1px solid var(--border);background:#fff;flex-shrink:0;flex-wrap:wrap;">
     <button class="btn btn-primary" onclick="window._tryEditOrder('${o._id}')">✏️ Editar Pedido</button>
     <button class="btn btn-ghost" onclick="printComanda('${o._id}')">🖨️ Comanda</button>
-    <button class="btn btn-ghost" onclick="printCard('${o._id}')">💌 Cartão</button>
+    <button class="btn btn-ghost" style="color:#047857;border-color:#10B981;background:#ECFDF5;" onclick="window.copiarResumoPedido('${o._id}')" title="Copia a confirmação do pedido pronta pra mandar no WhatsApp do cliente">📋 Resumo p/ cliente</button>
     ${(() => {
       // Link de pagamento (Mercado Pago) — só se NÃO estiver pago. Regenera
       // sempre com o valor ATUAL do pedido (útil quando o valor foi editado).
