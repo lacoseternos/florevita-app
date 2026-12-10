@@ -1305,6 +1305,13 @@ function bindPageActions(){
         if (['Aprovado','Pago','Pago na Entrega','Recebido'].includes(val) && val !== _antigoPg) {
           if (!(await window.aprovarComSenha(_ordPg))) { sel.value = _antigoPg || ''; render(); return; }
         }
+        // Aprovação manual: por onde o pagamento entrou? (Marcia 10/dez)
+        let _formaPg = null;
+        { const fr = await import('./services/formaRecebimento.js');
+          if (fr.ehAprovacaoManual(_antigoPg, val)) {
+            _formaPg = await fr.perguntarFormaRecebimento(_ordPg);
+            if (!_formaPg) { sel.value = _antigoPg || ''; render(); return; }
+          } }
         // Aprovado → Cancelado: estornado ou crédito na loja? (Marcia 09/dez)
         let _destPg = null;
         { const cc = await import('./services/creditoCliente.js');
@@ -1319,7 +1326,7 @@ function bindPageActions(){
         };
         sel.style.cssText = (colorMap[val]||'')+' border:1px solid;border-radius:20px;padding:3px 8px;font-size:10px;font-weight:600;cursor:pointer;outline:none;';
         try {
-          const _extraPg = _destPg ? { pagamentoCanceladoDestino: _destPg.destino, pagamentoCanceladoValorCredito: _destPg.valor || 0, pagamentoCanceladoPor: S.user?.name || '', pagamentoCanceladoEm: new Date().toISOString() } : {};
+          const _extraPg = _formaPg ? { ..._formaPg } : _destPg ? { pagamentoCanceladoDestino: _destPg.destino, pagamentoCanceladoValorCredito: _destPg.valor || 0, pagamentoCanceladoPor: S.user?.name || '', pagamentoCanceladoEm: new Date().toISOString() } : {};
           await PUT('/orders/'+id, {paymentStatus: val, ..._extraPg});
           const order = S.orders.find(o=>o._id===id);
           if(order) Object.assign(order, { paymentStatus: val, ..._extraPg });
@@ -3705,6 +3712,13 @@ function bindPageActions(){
         if (['Aprovado','Pago','Pago na Entrega','Recebido'].includes(novo)) {
           if (!(await window.aprovarComSenha(order))) { sel.value = antigo; return; }
         }
+        // Aprovação manual: por onde o pagamento entrou? (Marcia 10/dez)
+        let _forma = null;
+        { const fr = await import('./services/formaRecebimento.js');
+          if (fr.ehAprovacaoManual(antigo, novo)) {
+            _forma = await fr.perguntarFormaRecebimento(order);
+            if (!_forma) { sel.value = antigo; return; }
+          } }
         // Aprovado → Cancelado: estornado ou crédito na loja? (Marcia 09/dez)
         let _dest = null;
         { const cc = await import('./services/creditoCliente.js');
@@ -3713,7 +3727,7 @@ function bindPageActions(){
             if (!_dest) { sel.value = antigo; return; }
           } }
         try {
-          const updated = await PUT('/orders/' + orderId, { paymentStatus: novo, ...(_dest ? { pagamentoCanceladoDestino: _dest.destino, pagamentoCanceladoValorCredito: _dest.valor || 0, pagamentoCanceladoPor: S.user?.name || '', pagamentoCanceladoEm: new Date().toISOString() } : {}) });
+          const updated = await PUT('/orders/' + orderId, { paymentStatus: novo, ...(_forma || {}), ...(_dest ? { pagamentoCanceladoDestino: _dest.destino, pagamentoCanceladoValorCredito: _dest.valor || 0, pagamentoCanceladoPor: S.user?.name || '', pagamentoCanceladoEm: new Date().toISOString() } : {}) });
           // Atualiza estado local com o objeto retornado pelo backend
           if (updated && updated._id) {
             S.orders = S.orders.map(o => o._id === orderId ? { ...o, ...updated } : o);

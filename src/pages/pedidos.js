@@ -1531,7 +1531,7 @@ function _renderOrderLogsTimeline(o) {
       titulo: 'Pagamento aprovado',
       quem: o.paymentApprovedByName,
       quando: o.paymentApprovedAt,
-      detalhe: `Status: ${o.paymentStatus || 'Aprovado'} · Forma: ${o.payment || '—'}${o.paymentApprovedByEmail?` · ${o.paymentApprovedByEmail}`:''}`,
+      detalhe: `Status: ${o.paymentStatus || 'Aprovado'} · Forma: ${o.payment || '—'}${o.formaRecebimentoManual ? ` · Entrou por: ${o.formaRecebimentoManual}${o.formaRecebimentoObs ? ' (' + o.formaRecebimentoObs + ')' : ''}` : ''}${o.paymentApprovedByEmail?` · ${o.paymentApprovedByEmail}`:''}`,
     });
   } else if (o.paymentApprovedAt) {
     // Fallback: tem timestamp mas sem nome (pedidos legados)
