@@ -692,6 +692,8 @@ export function renderResumoTopo() {
 // musiquinha quando a luz sobe.
 let _lojaTermo = null, _lojaTermoAt = 0, _lojaTermoIv = null, _natal = null;
 // 🎄 Meta Natal (Marcia 03/dez): % da meta agressiva acumulada até 24/12 12h — só %, sem R$.
+// Marcia 10/dez: mostra o % estimado pro dia e quanto falta.
+const _pctBR = (v) => (Math.round((Number(v) || 0) * 10) / 10).toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + '%';
 function _natalHTML(n) {
   if (!n) return '';
   const pct = Number(n.pct) || 0, rit = Math.min(100, Number(n.ritmoPct) || 0);
@@ -709,6 +711,11 @@ function _natalHTML(n) {
       ${n.encerrada ? '' : `<div title="Meta acumulada até hoje (mesma do relatório)" style="position:absolute;top:0;bottom:0;left:${rit}%;width:3px;background:#1E293B;opacity:.7;"></div>`}
     </div>
     <div style="font-size:12px;font-weight:700;margin-top:6px;color:${n.batida || noRitmo ? '#166534' : '#B45309'};">${txt}</div>
+    ${n.batida || n.encerrada ? '' : `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;font-size:11.5px;font-weight:800;">
+      <span style="background:#fff;border:1px solid #E2E8F0;border-radius:999px;padding:3px 10px;color:#334155;">📍 Estimado até hoje: ${_pctBR(rit)}</span>
+      <span style="background:${noRitmo ? '#DCFCE7' : '#FEF3C7'};border-radius:999px;padding:3px 10px;color:${noRitmo ? '#166534' : '#92400E'};">${noRitmo ? '⬆️ ' + _pctBR(pct - rit) + ' acima do estimado' : '⬇️ Faltam ' + _pctBR(rit - pct) + ' pro estimado de hoje'}</span>
+      <span style="background:#fff;border:1px solid #E2E8F0;border-radius:999px;padding:3px 10px;color:#334155;">🎯 Faltam ${_pctBR(Math.max(0, 100 - pct))} pra meta</span>
+    </div>`}
   </div>`;
 }
 function _carregarTermometro() {

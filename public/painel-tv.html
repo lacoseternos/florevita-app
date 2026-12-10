@@ -1093,7 +1093,10 @@ function renderNatal(n){
   document.getElementById('k-natal-fill').style.width=Math.min(100,pct)+'%';
   const rt=document.getElementById('k-natal-ritmo'); rt.style.left=Math.min(100,Number(n.ritmoPct)||0)+'%'; rt.style.display=n.encerrada?'none':'';
   box.classList.toggle('batida',!!n.batida);
-  document.getElementById('k-natal-txt').textContent = n.batida ? '🎉 Meta batida! Fechamos 26/12 e 02/01' : n.encerrada ? '🎄 Meta até 24/12 12h encerrada' : (pct>=(Number(n.ritmoPct)||0) ? '🎄 Fechar 26/12 e 02/01 · no ritmo ✅' : '🎄 Fechar 26/12 e 02/01 · abaixo do ritmo');
+  // Marcia 10/dez: % estimado até hoje e quanto falta pra ele.
+  const rit=Math.min(100,Number(n.ritmoPct)||0), f=(v)=>(Math.round(v*10)/10).toLocaleString('pt-BR',{maximumFractionDigits:1})+'%';
+  document.getElementById('k-natal-txt').textContent = n.batida ? '🎉 Meta batida! Fechamos 26/12 e 02/01' : n.encerrada ? '🎄 Meta até 24/12 12h encerrada'
+    : '🎄 Fechar 26/12 e 02/01 · estimado hoje ' + f(rit) + (pct>=rit ? ' · ✅ ' + f(pct-rit) + ' acima' : ' · faltam ' + f(rit-pct));
 }
 async function fetchAll(){
   loadLoja();
