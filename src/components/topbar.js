@@ -29,6 +29,8 @@ export function renderTopbar(pendingAlerts = 0){
           <button onclick="relRapido('hoje')" style="display:flex;align-items:center;gap:8px;width:100%;text-align:left;background:none;border:none;color:#e5e7eb;padding:8px 10px;border-radius:8px;cursor:pointer;font-size:13px;font-weight:600;" onmouseover="this.style.background='rgba(255,255,255,.07)'" onmouseout="this.style.background='none'">☀️ Hoje</button>
           <button onclick="relRapido('ontem')" style="display:flex;align-items:center;gap:8px;width:100%;text-align:left;background:none;border:none;color:#e5e7eb;padding:8px 10px;border-radius:8px;cursor:pointer;font-size:13px;font-weight:600;" onmouseover="this.style.background='rgba(255,255,255,.07)'" onmouseout="this.style.background='none'">📅 Ontem</button>
           <button onclick="relRapido('custom')" style="display:flex;align-items:center;gap:8px;width:100%;text-align:left;background:none;border:none;color:#e5e7eb;padding:8px 10px;border-radius:8px;cursor:pointer;font-size:13px;font-weight:600;" onmouseover="this.style.background='rgba(255,255,255,.07)'" onmouseout="this.style.background='none'">🗓️ Período específico</button>
+          <div style="height:1px;background:rgba(255,255,255,.1);margin:4px 6px;"></div>
+          <button onclick="abrirComprovantes()" style="display:flex;align-items:center;gap:8px;width:100%;text-align:left;background:none;border:none;color:#e5e7eb;padding:8px 10px;border-radius:8px;cursor:pointer;font-size:13px;font-weight:600;" onmouseover="this.style.background='rgba(255,255,255,.07)'" onmouseout="this.style.background='none'">📎 Comprovantes da retirada</button>
         </div>
       </details>` : ''}
       ${renderPrioBotaoTopo()}

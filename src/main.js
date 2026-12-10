@@ -41,6 +41,7 @@ import { S, API, PDV, DELIVERY_FEES, saveDeliveryFees, resetPDV } from './state.
 import { toast, setPage, getPageFromURL } from './utils/helpers.js';
 import { $c, $d, sc, ini, esc, fmtOrderNum, productImgUrl } from './utils/formatters.js';
 import { GET, POST, PUT, PATCH, DELETE } from './services/api.js';
+import { ehGerencia, campoComprovanteHtml, ligarCampoComprovante, enviarComprovante, abrirComprovantes } from './services/comprovantes.js';
 import { saveSession, loadSession, logout, doLogin, _isEntregador, can,
          getColabs, saveColabs, findColab, autoSyncColabsFromUsers,
          mergeUserExtra, getUserPerms, setUserPerms, getHiddenUsers,
@@ -531,6 +532,7 @@ function showPayPendingModal(orderId, amount){
           <button type="button" id="pp-exact" style="padding:8px 12px;font-size:11px;border:1px solid #E5E7EB;background:#F3F4F6;border-radius:6px;cursor:pointer;">Exato</button>
         </div>
         <div id="pp-dynamic"></div>
+        <div id="pp-comp-wrap" style="display:none;">${campoComprovanteHtml('ppc')}</div>
         <div style="display:flex;gap:8px;margin-top:12px;">
           <button type="button" id="pp-cancel" style="flex:1;padding:11px;border:1.5px solid #E5E7EB;background:#fff;border-radius:8px;font-weight:700;cursor:pointer;color:#374151;">Cancelar</button>
           <button type="button" id="pp-confirm" disabled style="flex:2;padding:11px;border:none;background:#9CA3AF;color:#fff;border-radius:8px;font-weight:700;cursor:not-allowed;">✅ Confirmar Recebimento</button>
@@ -548,6 +550,8 @@ function showPayPendingModal(orderId, amount){
   setTimeout(()=>{
     document.getElementById('mo')?.addEventListener('click', e=>{ if(e.target.id==='mo'){ S._modal=''; render(); } });
     document.getElementById('pp-cancel')?.addEventListener('click', ()=>{ S._modal=''; render(); });
+    // 📎 Comprovante (Marcia 10/dez): Pix/Cartão pedem a foto do grupo.
+    const getComp = ligarCampoComprovante('ppc');
     // Gerar link de pagamento (Pix/Cartão) pro valor que FALTA — cobra online.
     document.getElementById('pp-link')?.addEventListener('click', async ()=>{
       try {
@@ -577,6 +581,8 @@ function showPayPendingModal(orderId, amount){
         }
         refreshMetodoBtns();
         refreshDynamic();
+        const cw = document.getElementById('pp-comp-wrap');
+        if (cw) cw.style.display = (st.metodo === 'Pix' || st.metodo === 'Cartão') ? '' : 'none';
       });
     });
     document.getElementById('pp-exact')?.addEventListener('click', ()=>{
@@ -606,8 +612,20 @@ function showPayPendingModal(orderId, amount){
         const finalPago = parseFloat(st.pagoStr) || 0;
         const finalTroco = (finalMet==='Dinheiro') ? Math.max(0, finalPago - valorDevido) : 0;
         if(!finalMet){ toast('Selecione a forma de pagamento', true); return; }
-        // Aprovacao manual de pagamento: exige senha (exceto Balcão/iFood/Giuliana)
-        if (!(await window.aprovarComSenha(order, { subtitulo:'Confirme a senha para registrar o pagamento' }))) { return; }
+        // Marcia 10/dez: a loja dá baixa sem senha — Pix/Cartão com a foto do
+        // comprovante, Dinheiro só com o valor. Gerência segue com a senha
+        // (comprovante opcional pra ela).
+        const imgComp = (finalMet === 'Pix' || finalMet === 'Cartão') ? getComp() : null;
+        if (ehGerencia()) {
+          if (!(await window.aprovarComSenha(order, { subtitulo:'Confirme a senha para registrar o pagamento' }))) { return; }
+        } else if ((finalMet === 'Pix' || finalMet === 'Cartão') && !imgComp) {
+          toast('📎 Anexe a foto do comprovante (a que mandaram no grupo)', true); return;
+        }
+        let comprovanteId = '';
+        if (imgComp) {
+          try { const r = await enviarComprovante(order, { metodo: finalMet, valor: Math.min(finalPago, valorDevido), imagem: imgComp }); comprovanteId = r?._id || ''; }
+          catch (e) { toast('❌ Não consegui salvar o comprovante: ' + (e.message || ''), true); return; }
+        }
         try {
           // Soma ao valor ja pago previamente (caso parcial)
           const jaPago = Number(order.pickupParcialPago)||0;
@@ -627,6 +645,7 @@ function showPayPendingModal(orderId, amount){
               colabNome: S.user?.name || S.user?.nome || '',
               colabEmail: S.user?.email || '',
               unidadeRecebida: S.user?.unit || S.user?.unidade || '',
+              ...(comprovanteId ? { comprovanteId } : {}),
             }
           };
           const updated = await PUT('/orders/'+orderId, payload);
@@ -5991,6 +6010,7 @@ window.relRapido = (periodo) => {
   showReciboPeriodoModal(periodo || 'hoje');
 };
 window.toast = toast;
+window.abrirComprovantes = abrirComprovantes;
 window.logout = logout;
 window.showClientModal = showClientModal;
 window.saveClient = saveClient;
