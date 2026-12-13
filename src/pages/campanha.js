@@ -994,7 +994,7 @@ let _fin = null, _finErro = '', _finCarregando = false;
 async function carregarFinanceiro() {
   if (_finCarregando) return;
   _finCarregando = true; _finErro = '';
-  try { _fin = await GET('/campanha/financeiro?semanas=' + (st.finSemanas || 8)); }
+  try { _fin = await GET('/campanha/financeiro?semanas=' + (st.finSemanas || 8), { timeoutMs: 120000 }); }
   catch (e) { _finErro = e.message || 'Erro ao carregar o financeiro'; }
   _finCarregando = false;
   _render();
@@ -1005,7 +1005,7 @@ async function carregarFinanceiro() {
 let _aPagar = null, _aPagarErro = '', _aPagarCarregando = false;
 async function carregarAPagar(forcar = false) {
   if (_aPagarCarregando) return; _aPagarCarregando = true;
-  try { _aPagar = await GET('/campanha/financeiro/a-pagar' + (forcar ? '?forcar=1' : '')); _aPagarErro = ''; }
+  try { _aPagar = await GET('/campanha/financeiro/a-pagar' + (forcar ? '?forcar=1' : ''), { timeoutMs: 120000 }); _aPagarErro = ''; }
   catch (e) { _aPagarErro = e.message || 'Erro'; }
   _aPagarCarregando = false; _render();
 }

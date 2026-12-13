@@ -99,7 +99,7 @@ export async function api(method, path, body=null, cfg={}) {
   }
 }
 
-export const GET    = p     => api('GET',p);
+export const GET    = (p,cfg)=> api('GET',p,null,cfg);
 export const POST   = (p,b,o) => api('POST',p,b,o);
 export const PUT    = (p,b) => api('PUT',p,b);
 export const PATCH  = (p,b) => api('PATCH',p,b);
