@@ -227,6 +227,13 @@ ${list.map(c=>{
         <div style="color:var(--muted);font-size:9px;text-transform:uppercase;letter-spacing:1px;margin-bottom:2px">WhatsApp</div>
         <div style="font-size:11px">${c.phone}</div>
       </div>`:''}
+      ${c.pix?`<div style="grid-column:1/-1;">
+        <div style="color:var(--muted);font-size:9px;text-transform:uppercase;letter-spacing:1px;margin-bottom:2px">🔑 Chave PIX</div>
+        <div style="font-size:11px;font-weight:600;display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+          <span style="font-family:ui-monospace,monospace;background:var(--cream);padding:2px 7px;border-radius:5px;word-break:break-all;">${esc(c.pix)}</span>
+          <button type="button" title="Copiar chave PIX" onclick="(function(b){var t=b.previousElementSibling.textContent.trim();navigator.clipboard&&navigator.clipboard.writeText(t);var o=b.textContent;b.textContent='✅';setTimeout(function(){b.textContent=o;},1200);})(this)" style="border:1px solid var(--border);background:#fff;border-radius:5px;padding:1px 6px;cursor:pointer;font-size:11px;">📋</button>
+        </div>
+      </div>`:''}
     </div>
     ${c.senha?`<div style="background:${(c.apiId||c.backendId)?'#F0FDF4':'#FEF9C3'};border-radius:8px;padding:8px 10px;margin-bottom:10px;border:1px solid ${(c.apiId||c.backendId)?'#86EFAC':'#FDE047'};font-size:10px;color:${(c.apiId||c.backendId)?'#166534':'#854D0E'};">
       ${(c.apiId||c.backendId)
