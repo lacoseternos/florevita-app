@@ -8,13 +8,15 @@ import { GET, POST, DELETE } from '../services/api.js';
 import { toast } from '../utils/helpers.js';
 import { manausDateStr } from '../services/serverClock.js';
 
+// Nomes claros pra não confundir "Saída" (fim do dia) com "Saída almoço"
+// (Marcia 15/dez: as meninas não entendiam qual batida estavam corrigindo).
 export const CAMPOS_PONTO = [
-  { k: 'chegada',        l: 'Chegada' },
-  { k: 'saidaAlmoco',    l: 'Saída almoço' },
-  { k: 'voltaAlmoco',    l: 'Volta almoço' },
-  { k: 'saidaIntervalo', l: 'Saída intervalo' },
-  { k: 'voltaIntervalo', l: 'Volta intervalo' },
-  { k: 'saida',          l: 'Saída' },
+  { k: 'chegada',        l: 'Chegada',            i: '🌅', d: 'quando chegou na loja' },
+  { k: 'saidaAlmoco',    l: 'Ida ao almoço',      i: '🍽️', d: 'quando saiu pro almoço' },
+  { k: 'voltaAlmoco',    l: 'Volta do almoço',    i: '↩️', d: 'quando voltou do almoço' },
+  { k: 'saidaIntervalo', l: 'Ida ao intervalo',   i: '☕', d: 'quando saiu pro intervalo' },
+  { k: 'voltaIntervalo', l: 'Volta do intervalo', i: '↩️', d: 'quando voltou do intervalo' },
+  { k: 'saida',          l: 'Saída (fim do dia)', i: '🏠', d: 'quando foi embora' },
 ];
 const MOTIVOS = ['Esqueci de bater', 'Sistema ou celular com problema', 'Bati no horário errado', 'Saída a serviço da loja', 'Outro'];
 const PRAZO_DIAS = 3;
@@ -110,7 +112,7 @@ export function htmlMinhasCorrecoes() {
     ${minhas.map(c => `
     <div style="border:1px solid var(--border);border-radius:var(--r);padding:10px 12px;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center;">
       <div style="min-width:0;">
-        <div style="font-weight:700;font-size:13px;">${dataBR(c.date)} · ${labelCampo(c.campo)}: ${c.horaAtual ? `<s style="color:var(--muted);font-weight:400;">${esc(c.horaAtual)}</s> → ` : ''}${esc(c.horaPedida)}</div>
+        <div style="font-weight:700;font-size:13px;">${dataBR(c.date)} · ${labelCampo(c.campo)}${c.campoPedido ? ` <span style="font-weight:400;color:var(--muted);">(você marcou ${esc(labelCampo(c.campoPedido))}; a gerência corrigiu)</span>` : ''}: ${c.horaAtual ? `<s style="color:var(--muted);font-weight:400;">${esc(c.horaAtual)}</s> → ` : ''}${esc(c.horaPedida)}</div>
         <div style="font-size:12px;color:var(--muted);">${esc(c.motivoTipo)} — ${esc(c.motivoTexto)}</div>
         ${c.status !== 'pendente' ? `<div style="font-size:12px;margin-top:2px;">${c.status === 'aprovada' ? 'Aprovado' : 'Recusado'} por ${esc(c.decididoPor || '—')}${c.obsDecisao ? ': <b>' + esc(c.obsDecisao) + '</b>' : ''}</div>` : ''}
       </div>
@@ -151,12 +153,22 @@ export function htmlPainelCorrecoes(records = []) {
   ${pend.length ? `<div style="display:flex;flex-direction:column;gap:8px;">
     ${pend.map(c => {
       const proprio = !p.admin && c.userId === p.meuId;
+      // Ponto do dia inteiro: a gerência vê se ela marcou a batida errada e troca.
+      const rec = (records || []).find(r => String(r.userId) === String(c.userId) && r.date === c.date) || {};
+      const diaTodo = CAMPOS_PONTO.filter(x => rec[x.k] || x.k === c.campo)
+        .map(x => `<span style="${x.k === c.campo ? 'font-weight:700;' : ''}">${x.l} ${esc(rec[x.k] || '—')}</span>`).join(' · ');
       return `
     <div style="border:1px solid var(--border);border-radius:var(--r);padding:10px 12px;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center;background:#FFFDF7;">
       <div style="min-width:0;flex:1;">
         <div style="font-weight:700;font-size:14px;">${esc(c.userName || '—')}</div>
         <div style="font-size:13px;">${dataBR(c.date)} · ${labelCampo(c.campo)}: ${c.horaAtual ? `<s style="color:var(--muted);">${esc(c.horaAtual)}</s>` : '<span style="color:var(--muted);">sem batida</span>'} → <b>${esc(c.horaPedida)}</b></div>
         <div style="font-size:12px;color:var(--muted);">${esc(c.motivoTipo)} — ${esc(c.motivoTexto)}</div>
+        <div style="font-size:12px;margin-top:4px;color:var(--muted);">Ponto do dia: ${diaTodo}</div>
+        ${proprio ? '' : `<label style="font-size:12px;display:flex;align-items:center;gap:6px;margin-top:6px;flex-wrap:wrap;">Corrigir na batida:
+          <select class="fi" data-pc-campo-ger="${c._id}" style="padding:4px 8px;font-size:12px;width:auto;">
+            ${CAMPOS_PONTO.map(x => `<option value="${x.k}" ${x.k === ((S._pcCampoGer || {})[c._id] || c.campo) ? 'selected' : ''}>${x.l}${rec[x.k] ? ' (' + esc(rec[x.k]) + ')' : ''}</option>`).join('')}
+          </select>
+          <span style="color:var(--muted);">troque se ela marcou a errada</span></label>`}
       </div>
       ${proprio ? `<span style="font-size:12px;color:var(--muted);">Seu pedido — aguarda a administração</span>` : `
       <div style="display:flex;gap:6px;">
@@ -174,7 +186,7 @@ export function htmlPainelCorrecoes(records = []) {
     <summary style="cursor:pointer;font-size:12px;color:var(--muted);">Decididos recentemente (${decididas.length})</summary>
     <div style="display:flex;flex-direction:column;gap:4px;margin-top:6px;">
       ${decididas.map(c => `<div style="font-size:12px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
-        ${chip(c.status)} <b>${esc(c.userName)}</b> ${dataBR(c.date)} · ${labelCampo(c.campo)} ${esc(c.horaAtual || '—')} → ${esc(c.horaPedida)}
+        ${chip(c.status)} <b>${esc(c.userName)}</b> ${dataBR(c.date)} · ${labelCampo(c.campo)}${c.campoPedido ? ` <span style="color:var(--muted);">(ela marcou ${esc(labelCampo(c.campoPedido))})</span>` : ''} ${esc(c.horaAtual || '—')} → ${esc(c.horaPedida)}
         <span style="color:var(--muted);">por ${esc(c.decididoPor || '—')}${c.obsDecisao ? ' — ' + esc(c.obsDecisao) : ''}</span>
       </div>`).join('')}
     </div>
@@ -213,16 +225,15 @@ export function abrirPedidoCorrecao(date = '', campo = '') {
       <button data-pc="fechar" style="background:none;border:none;font-size:22px;cursor:pointer;line-height:1;">×</button>
     </div>
     <div style="padding:16px;display:flex;flex-direction:column;gap:10px;">
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+      <div>
         <div><label style="${lab}">Dia</label>
           <select class="fi" id="pc-date" style="width:100%;margin-top:4px;">
             ${dias.map(d => `<option value="${d}" ${d === date ? 'selected' : ''}>${dataBR(d)}</option>`).join('')}
           </select></div>
-        <div><label style="${lab}">Qual batida</label>
-          <select class="fi" id="pc-campo" style="width:100%;margin-top:4px;">
-            ${CAMPOS_PONTO.map(c => `<option value="${c.k}" ${c.k === campo ? 'selected' : ''}>${c.l}</option>`).join('')}
-          </select></div>
       </div>
+      <div><label style="${lab}">Qual batida você quer corrigir? Toque nela</label>
+        <input type="hidden" id="pc-campo" value="${campo}"/>
+        <div id="pc-tiles" style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:6px;"></div></div>
       <div id="pc-atual" style="font-size:13px;background:var(--cream);border-radius:var(--r);padding:8px 10px;"></div>
       <div><label style="${lab}">Horário certo</label>
         <input type="time" class="fi" id="pc-hora" style="width:100%;margin-top:4px;"/></div>
@@ -245,8 +256,22 @@ function _mostrarAtual() {
   const el = document.getElementById('pc-atual');
   if (!el) return;
   const d = document.getElementById('pc-date')?.value, c = document.getElementById('pc-campo')?.value;
+  // Cartões das batidas do dia, cada um com o horário que está no sistema —
+  // ela reconhece pela hora qual é (Marcia 15/dez).
+  const tiles = document.getElementById('pc-tiles');
+  if (tiles) tiles.innerHTML = CAMPOS_PONTO.map(x => {
+    const hx = _horaRegistrada(d, x.k), sel = x.k === c;
+    return `<button type="button" data-pc="campo" data-campo="${x.k}" style="text-align:left;padding:8px 10px;border-radius:var(--r);cursor:pointer;
+      border:2px solid ${sel ? 'var(--leaf)' : 'var(--border)'};background:${sel ? '#ECFDF5' : '#fff'};">
+      <div style="font-weight:700;font-size:13px;">${x.i} ${x.l}</div>
+      <div style="font-size:11px;color:var(--muted);">${x.d}</div>
+      <div style="font-size:13px;margin-top:2px;">${hx ? `está <b>${esc(hx)}</b>` : '<span style="color:#B45309;">não bateu</span>'}</div>
+    </button>`;
+  }).join('');
   const h = _horaRegistrada(d, c);
-  el.innerHTML = h ? `Registrado no sistema: <b>${esc(h)}</b>` : `<span style="color:var(--muted);">Sem batida registrada nesse horário.</span>`;
+  const lb = labelCampo(c);
+  el.innerHTML = `Você vai corrigir: <b>${esc(lb)}</b> de <b>${dataBR(d)}</b><br>` +
+    (h ? `No sistema está <b>${esc(h)}</b>. Coloque abaixo o horário certo.` : `<span style="color:#B45309;">Não tem batida de ${esc(lb.toLowerCase())} nesse dia.</span> Coloque abaixo o horário certo.`);
   const inp = document.getElementById('pc-hora');
   if (inp && !inp.value && h) inp.value = h;
 }
@@ -289,6 +314,11 @@ async function _acao(btn) {
   if (a === 'fechar') return _fecharModal();
   if (a === 'pedir') return abrirPedidoCorrecao(btn.dataset.date, btn.dataset.campo);
   if (a === 'recusar') return abrirRecusa(id);
+  if (a === 'campo') {
+    const h = document.getElementById('pc-campo'); if (h) h.value = btn.dataset.campo;
+    const inp = document.getElementById('pc-hora'); if (inp) inp.value = '';
+    return _mostrarAtual();
+  }
   if (_ocupado) return;
   _ocupado = true; btn.disabled = true;
   try {
@@ -311,9 +341,13 @@ async function _acao(btn) {
       await DELETE('/ponto/correcoes/' + id);
       toast('Pedido cancelado');
     } else if (a === 'aprovar') {
-      const r = await POST(`/ponto/correcoes/${id}/aprovar`, {});
+      const sel = document.querySelector(`[data-pc-campo-ger="${id}"]`);
+      const ped = (S._pontoCorr || []).find(x => x._id === id);
+      const campo = sel?.value || ped?.campo;
+      if (ped && campo !== ped.campo && !confirm(`Ela pediu "${labelCampo(ped.campo)}", mas você vai corrigir "${labelCampo(campo)}" para ${ped.horaPedida}. Confirma?`)) return;
+      const r = await POST(`/ponto/correcoes/${id}/aprovar`, { campo });
       _aplicarRegistroLocal(r?.registro);
-      toast('✅ Correção aprovada e aplicada no ponto');
+      toast(`✅ Aprovado: ${labelCampo(campo)} corrigida para ${ped?.horaPedida || ''}`);
     } else if (a === 'confirmar-recusa') {
       const obs = (document.getElementById('pc-obs')?.value || '').trim();
       if (obs.length < 3) return toast('❌ Escreva o motivo da recusa', true);
@@ -340,6 +374,7 @@ if (typeof document !== 'undefined' && !window.__pontoCorrBind) {
     if (e.target.id === 'mo' && document.getElementById('pc-date') || e.target.id === 'mo' && document.getElementById('pc-obs')) _fecharModal();
   }, true);
   document.addEventListener('change', (e) => {
+    if (e.target.dataset?.pcCampoGer) { (S._pcCampoGer = S._pcCampoGer || {})[e.target.dataset.pcCampoGer] = e.target.value; return; }
     if (e.target.id === 'pc-date' || e.target.id === 'pc-campo') {
       const inp = document.getElementById('pc-hora'); if (inp) inp.value = '';
       _mostrarAtual();
