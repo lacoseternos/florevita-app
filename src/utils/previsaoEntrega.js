@@ -1,6 +1,6 @@
 // ── PREVISÃO DE ENTREGA DO PEDIDO DO SITE (Marcia 10/dez/2026) ─────────────
 // Mesma conta na comanda e no dashboard: entrega no MESMO dia = até 3h depois
-// do pagamento, mostrada como uma janela de 1 hora ("entre 16:00 e 17:00"),
+// do pagamento, mostrada como "até 16:40" (Marcia 15/dez: sem janela de 1h),
 // dentro do turno escolhido. Outros dias = a janela do turno.
 // Turnos do site: Manhã 08:00–12:30 · Tarde 12:30–18:00 · Noite 18:00–20:00.
 export const TURNOS_SITE = { manha: [480, 750, 'Manhã'], tarde: [750, 1080, 'Tarde'], noite: [1080, 1200, 'Noite'] };
@@ -20,13 +20,12 @@ export function previsaoEntregaSite(o) {
   const mesmoDia = !!dia && _diaMz(base) === dia;
   const baseMin = _minMz(base);
   if (mesmoDia && baseMin != null) {
+    // Marcia 15/dez: sem janela de 1h — só "até", 3h depois do pagamento.
+    // Se o turno escolhido começa depois disso, vale o fim do turno.
     const by = baseMin + 180;
-    let fim, ini;
-    if (tw) { fim = by <= tw[0] ? tw[0] + 60 : Math.min(by, tw[1]); ini = Math.max(tw[0], fim - 60); }
-    else { fim = by; ini = by - 60; }
-    if (fim <= ini) ini = fim - 60;
-    return { ini, fim, mesmoDia: true, texto: `entre ${_hm(ini)} e ${_hm(fim)}` };
+    const fim = tw && by < tw[0] ? tw[1] : by;
+    return { ini: null, fim, mesmoDia: true, texto: `até ${_hm(fim)}` };
   }
-  if (tw) return { ini: tw[0], fim: tw[1], mesmoDia: false, texto: `entre ${_hm(tw[0])} e ${_hm(tw[1])} (turno ${tw[2]})` };
+  if (tw) return { ini: tw[0], fim: tw[1], mesmoDia: false, texto: `até ${_hm(tw[1])} (turno ${tw[2]})` };
   return null;
 }
