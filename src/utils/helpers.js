@@ -132,16 +132,27 @@ async function _mergeOrders(results){
   return added;
 }
 
+// Código do pedido no iFood/Giuliana (Marcia 15/dez). Antes de 13/nov ele era
+// anotado na observação: procura lá também, só nesses dois canais.
+export function casaLocalizador(o, termo) {
+  const t = String(termo || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  if (!t) return true;
+  const rx = new RegExp(t.split('').join('[\\s-]*'), 'i');
+  if (rx.test(String(o.localizador || '')) || rx.test(String(o.ifoodOrderId || ''))) return true;
+  return /ifood|giuli/i.test(String(o.source || '')) && rx.test(String(o.notes || o.observacoes || ''));
+}
+
 // ── BUSCA AVANÇADA NO SERVIDOR (forçar carregamento) ─────────
 // Busca direto no backend combinando termo + observação + canal + período,
 // e mescla o resultado no cache local. Diferente do debounce automático:
 // roda na hora, sem limite de termo curto e sem cache de termo repetido.
 // Usada pelo botão "⚡ Forçar busca no servidor" no módulo de Pedidos.
-export async function fetchOrdersAdvanced({ q = '', notes = '', source = '', from = '', to = '' } = {}){
+export async function fetchOrdersAdvanced({ q = '', notes = '', source = '', from = '', to = '', localizador = '' } = {}){
   const { GET } = await import('../services/api.js');
   const params = [];
   if (String(q||'').trim())      params.push('q='      + encodeURIComponent(String(q).trim()));
   if (String(notes||'').trim())  params.push('notes='  + encodeURIComponent(String(notes).trim()));
+  if (String(localizador||'').trim()) params.push('localizador=' + encodeURIComponent(String(localizador).trim()));
   if (String(source||'').trim()) params.push('source=' + encodeURIComponent(String(source).trim()));
   if (/^\d{4}-\d{2}-\d{2}$/.test(from) && /^\d{4}-\d{2}-\d{2}$/.test(to)) {
     params.push('from=' + from, 'to=' + to);
@@ -320,6 +331,9 @@ export function searchOrders(orders, q){
     // ─ 3e) OBSERVAÇÕES do pedido (usuária pediu) ─
     const obs = String(o.notes||o.observacoes||o.obs||'').toLowerCase();
     if (obs && obs.includes(t)) return true;
+
+    // Localizador do iFood/Giuliana também na busca geral (Marcia 15/dez).
+    if (o.localizador && String(o.localizador).toLowerCase().includes(t)) return true;
 
     // ─ 3f) E-MAIL do cliente (pedidos do site / checkout) ─
     // Antes a busca NÃO cobria e-mail: procurar pelo e-mail do cliente não

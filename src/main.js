@@ -3895,6 +3895,24 @@ function bindPageActions(){
       obsInput.addEventListener('change',e=>{S._fObs=e.target.value;S._pedPage=1;render();});
       obsInput.addEventListener('keydown',e=>{ if(e.key==='Enter'){S._fObs=e.target.value;S._pedPage=1;render();} });
     }
+    // Filtro por LOCALIZADOR (iFood/Giuliana): filtra o que já está na tela e
+    // busca sozinho no histórico do servidor (Marcia 15/dez).
+    const locInput = document.getElementById('ped-filter-localizador');
+    if(locInput){
+      const aplicar = async () => {
+        const v = locInput.value.trim().toUpperCase();
+        if (v === (S._fLocalizador||'')) return;
+        S._fLocalizador = v; S._pedPage = 1; render();
+        if (v.replace(/[^A-Z0-9]/g,'').length < 3) return;
+        try {
+          const { fetchOrdersAdvanced } = await import('./utils/helpers.js');
+          await fetchOrdersAdvanced({ localizador: v });
+          if (S._fLocalizador === v && S.page === 'pedidos') render();
+        } catch(e) { toast('❌ Não consegui buscar o localizador no servidor. Tente de novo.', true); }
+      };
+      locInput.addEventListener('change', aplicar);
+      locInput.addEventListener('keydown', e=>{ if(e.key==='Enter') aplicar(); });
+    }
     // ⚡ FORCAR BUSCA NO SERVIDOR — traz pedido antigo que nao esta no cache
     {const _fs=document.getElementById('btn-ped-force-search');if(_fs)_fs.onclick=async()=>{
       const st=document.getElementById('ped-force-search-status');
@@ -3906,6 +3924,7 @@ function bindPageActions(){
         const r = await fetchOrdersAdvanced({
           q:      S._orderSearch || '',
           notes:  S._fObs || '',
+          localizador: S._fLocalizador || '',
           source: S._fCanal || '',
           from:   S._fDate1 || '',
           to:     S._fDate2 || '',
@@ -3939,7 +3958,7 @@ function bindPageActions(){
     // Paginacao Pedidos
     {const _el = document.getElementById('ped-per-page'); if(_el) _el.onchange = e => { S._pedPerPage = Number(e.target.value)||30; S._pedPage=1; render(); };}
     document.querySelectorAll('[data-ped-page]').forEach(b => { b.onclick = () => { S._pedPage = Number(b.dataset.pedPage)||1; render(); window.scrollTo({top:200,behavior:'smooth'}); };});
-    const clearFilters=()=>{S._fStatus='Todos';S._fBairro='';S._fTurno='';S._fUnidade='';S._fCanal='';S._fObs='';S._fPagamento='';S._fPagStatus='';S._fVendedor='';S._fCriadoPor='';S._fPrioridade='';S._fTipo='';S._fDate1='';S._fDate2='';S._orderSearch=''; render();};
+    const clearFilters=()=>{S._fStatus='Todos';S._fBairro='';S._fTurno='';S._fUnidade='';S._fCanal='';S._fObs='';S._fLocalizador='';S._fPagamento='';S._fPagStatus='';S._fVendedor='';S._fCriadoPor='';S._fPrioridade='';S._fTipo='';S._fDate1='';S._fDate2='';S._orderSearch=''; render();};
     {const _el=document.getElementById('btn-clear-ped-filters');if(_el)_el.onclick=clearFilters;}
     {const _el=document.getElementById('btn-clear-ped-filters2');if(_el)_el.onclick=clearFilters;}
     {const _el=document.getElementById('btn-rel-orders');if(_el)_el.onclick=async()=>{S.loading=true;render();S.orders=await GET('/orders').catch(()=>S.orders);S.loading=false;render();};}

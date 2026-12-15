@@ -2,7 +2,7 @@ import { formasDoPedido, somarPorForma } from '../utils/formasPagamento.js';
 import { S, BAIRROS_MANAUS, DELIVERY_FEES } from '../state.js';
 import { $c, $d, sc, ini, esc, fmtOrderNum, normalizePaymentStatus, PAY_STATUS_OPTIONS } from '../utils/formatters.js';
 import { GET, PUT, PATCH, DELETE, POST } from '../services/api.js';
-import { toast, searchOrders, renderOrderSearchBar } from '../utils/helpers.js';
+import { toast, searchOrders, renderOrderSearchBar, casaLocalizador } from '../utils/helpers.js';
 import { can, findColab, getColabs } from '../services/auth.js';
 import { invalidateCache } from '../services/cache.js';
 import { getTurnoPedido } from '../utils/zonasManaus.js';
@@ -589,6 +589,7 @@ export function renderPedidos(){
   const fUnidade = S._fUnidade||'';
   const fCanal   = S._fCanal||'';
   const fObs     = (S._fObs||'').toLowerCase().trim(); // observação do pedido
+  const fLoc     = String(S._fLocalizador||'').trim(); // código do pedido iFood/Giuliana
   const fPagamento = S._fPagamento||''; // forma de pagamento (Pix, Cartão, etc)
   const fPagStatus = S._fPagStatus||''; // STATUS do pagamento (Aprovado, Aguardando, etc)
   const fVendedor  = S._fVendedor||'';  // vendedora (quem leva o crédito)
@@ -638,6 +639,8 @@ export function renderPedidos(){
       if(fCanal==='iFood' && !src.includes('ifood')) return false;
       if(fCanal==='Giuliana' && !src.includes('giuli')) return false;
     }
+    // Localizador: o código já identifica o pedido — ignora status, turno etc.
+    if (fLoc) return casaLocalizador(o, fLoc);
     if (buscaAtiva) return true;
     if(fStatus===RESGATE){ if(!_resgateIds.has(String(o._id))) return false; }
     else if(fStatus===RESGATE_FF){ if(!_resgateFFIds.has(String(o._id))) return false; }
@@ -694,7 +697,7 @@ export function renderPedidos(){
     if (!_aplicaFiltrosNaoData(o)) return false;
     // Filtro de data: SO createdAt em Manaus. Filtrar dia 15 mostra tudo
     // que foi LANCADO no dia 15, independente da data de entrega agendada.
-    if(fDate1 || fDate2){
+    if((fDate1 || fDate2) && !fLoc){
       const created = _dManaus(o.createdAt);
       if (!created) return false;
       if (fDate1 && created < fDate1) return false;
@@ -747,7 +750,7 @@ export function renderPedidos(){
   // Expor filtrados para export (admin)
   S._filteredOrders = filtered;
 
-  const hasFilter = fStatus!=='Todos'||fBairro||fTurno||fUnidade||fCanal||fObs||fPagamento||fPagStatus||fVendedor||fCriadoPor||fPrior||fTipo||fDate1||fDate2||(S._orderSearch||'');
+  const hasFilter = fStatus!=='Todos'||fBairro||fTurno||fUnidade||fCanal||fObs||fLoc||fPagamento||fPagStatus||fVendedor||fCriadoPor||fPrior||fTipo||fDate1||fDate2||(S._orderSearch||'');
 
   // Helper: renderiza array de pedidos como linhas <tr>. Extraido para
   // permitir agrupamento (visualizacao 'Por Unidade' usa esta funcao).
@@ -846,7 +849,7 @@ export function renderPedidos(){
           ${isExpress(o) ? `<div style="margin-top:2px;">${expressSelo(o)}</div>` : horarioEntrega(o)?`<div style="color:var(--muted);font-size:10px;white-space:nowrap;">${esc(horarioEntrega(o))}</div>`:''}
           ${seloReentrega(o, true)}
         </td>
-        <td style="text-align:center;">${canalIcon}</td>
+        <td style="text-align:center;">${canalIcon}${o.localizador ? `<div title="Localizador do pedido" style="font-size:10px;font-weight:700;color:var(--muted);white-space:nowrap;">${esc(o.localizador)}</div>` : ''}</td>
         <td>
           ${(() => {
             // Normaliza qualquer variacao do paymentStatus pra um valor canonico
@@ -1104,6 +1107,11 @@ export function renderPedidos(){
       <label style="font-size:10px;font-weight:700;color:var(--muted);display:block;margin-bottom:3px;">📝 OBSERVAÇÃO</label>
       <input class="fi" id="ped-filter-obs" value="${esc(S._fObs||'')}" placeholder="Texto na observação..." style="font-size:11px;"
         title="Filtra pelos pedidos cuja observação contém este texto. Vale junto com a busca."/>
+    </div>
+    <div>
+      <label style="font-size:10px;font-weight:700;color:var(--muted);display:block;margin-bottom:3px;">🔖 LOCALIZADOR (iFood / Giuliana)</label>
+      <input class="fi" id="ped-filter-localizador" value="${esc(S._fLocalizador||'')}" placeholder="Ex.: 9153 ou GFL250M8" autocomplete="off" style="font-size:11px;text-transform:uppercase;"
+        title="Código do pedido no iFood ou na Giuliana. Digite tudo ou só uma parte e aperte Enter. Procura no histórico completo, em qualquer data e status."/>
     </div>
   </div>
 
