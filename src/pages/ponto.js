@@ -1201,7 +1201,7 @@ export async function showPontoManualModal(record = null) {
         Preencha apenas os horários necessários. Campos vazios não serão alterados.
       </div>
       <div style="margin-bottom:14px;">
-        <label style="font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.5px;">Motivo da alteração (obrigatório)</label>
+        <label style="font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.5px;">Motivo da alteração (opcional)</label>
         <textarea class="fi" id="pm-motivo" rows="2" maxlength="500" style="width:100%;margin-top:4px;" placeholder="Ex.: esqueceu de bater a volta do almoço; conferido na câmera"></textarea>
         <div style="font-size:11px;color:var(--muted);margin-top:2px;">O horário anterior fica guardado no histórico.</div>
       </div>
@@ -1256,7 +1256,7 @@ export async function showPontoManualModal(record = null) {
     const date = document.getElementById('pm-date')?.value || '';
     if (!date) { toast('❌ Informe a data', true); return; }
     const motivoEdicao = (document.getElementById('pm-motivo')?.value || '').trim();
-    if (motivoEdicao.length < 5) { toast('❌ Escreva o motivo da alteração', true); return; }
+    // Motivo opcional para admin/gerente (Marcia 15/dez).
     const chegada = document.getElementById('pm-chegada')?.value || null;
     const saidaAlmoco = document.getElementById('pm-saidaAlmoco')?.value || null;
     const voltaAlmoco = document.getElementById('pm-voltaAlmoco')?.value || null;

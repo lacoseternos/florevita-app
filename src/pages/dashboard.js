@@ -1,4 +1,4 @@
-import { previsaoEntregaSite } from '../utils/previsaoEntrega.js';
+import { previsaoEntregaSite, previsaoRetirada } from '../utils/previsaoEntrega.js';
 import { S } from '../state.js';
 import { $c, $d, sc, ini, esc, PAY_STATUS_COLORS, PAY_STATUS_OPTIONS, paymentStatusBadge, normalizePaymentStatus } from '../utils/formatters.js';
 import { toast, searchOrders } from '../utils/helpers.js';
@@ -342,17 +342,21 @@ export function renderDashboard(){
     // ⚡ Express: mostra o prazo (2h após o pagamento) no lugar do horário.
     if (isExpress(o)) return `<span style="display:inline-block;padding:4px 10px;background:#7C3AED;color:#fff;border-radius:8px;font-weight:800;font-size:12px;white-space:nowrap;">${expressTexto(o)}</span>`;
     const t1 = o.scheduledTime || '00:00';
-    const t2 = o.scheduledTimeEnd || '00:00';
+    let t2 = o.scheduledTimeEnd || '00:00';
     const isSpecific = (t1 && t1!=='00:00') || (t2 && t2!=='00:00');
-    const clr  = isSpecific ? '#059669' : '#D97706';
-    const bg   = isSpecific ? 'rgba(16,185,129,.12)' : 'rgba(245,158,11,.15)';
-    const brd  = isSpecific ? 'rgba(16,185,129,.4)'  : 'rgba(245,158,11,.4)';
+    // Marcia 15/dez: sem horário específico, o previsto vai no PRÓPRIO campo
+    // ("00:00 - 16:10"), em azul — entrega do site = 3h após o pagamento;
+    // retirada = pronta 1h após o pagamento. Só mostra; não grava.
+    const _pe = !isSpecific ? previsaoEntregaSite(o) : null;
+    const _pr = !isSpecific && !_pe ? previsaoRetirada(o) : null;
+    const _prevFim = _pe ? String(Math.floor(_pe.fim/60)).padStart(2,'0')+':'+String(_pe.fim%60).padStart(2,'0') : (_pr ? _pr.hora : '');
+    if (_prevFim) t2 = _prevFim;
+    const clr  = isSpecific ? '#059669' : _prevFim ? '#1D4ED8' : '#D97706';
+    const bg   = isSpecific ? 'rgba(16,185,129,.12)' : _prevFim ? '#DBEAFE' : 'rgba(245,158,11,.15)';
+    const brd  = isSpecific ? 'rgba(16,185,129,.4)'  : _prevFim ? '#93C5FD' : 'rgba(245,158,11,.4)';
     const inputStyle = `width:50px;padding:0;border:none;font-family:'DM Sans',sans-serif;font-size:12px;font-weight:800;color:${clr};background:transparent;outline:none;text-align:center;-webkit-appearance:none;cursor:pointer;`;
-    // Marcia 10/dez: pedido do site sem horário específico mostra a previsão
-    // (mesma da comanda): janela de 1h, até 3h depois do pagamento.
-    const _prev = !isSpecific ? previsaoEntregaSite(o) : null;
-    const prevHtml = _prev ? `<div title="Previsão de entrega do site (até 3h após o pagamento)" style="font-size:10.5px;font-weight:800;color:#1D4ED8;background:#DBEAFE;border-radius:999px;padding:1px 8px;margin-bottom:3px;white-space:nowrap;display:inline-block;">🕒 Entrega prevista ${_prev.texto}</div><br>` : '';
-    return prevHtml + `<div title="${isSpecific?'Horario especifico definido':'Sem horario especifico — clique para definir'}"
+    const _tit = isSpecific ? 'Horario especifico definido' : _pe ? 'Entrega prevista ' + _pe.texto + ' (3h após o pagamento) — clique para definir outro horário' : _pr ? _pr.equipe + ' (1h após o pagamento) — clique para definir outro horário' : 'Sem horario especifico — clique para definir';
+    return `<div title="${_tit}"
       style="display:inline-flex;align-items:center;gap:0;padding:4px 8px;background:${bg};border:1px solid ${brd};border-radius:8px;font-weight:800;color:${clr};">
       <span style="font-size:12px;">(</span>
       <input type="time" data-time-start="${o._id}" value="${t1}" style="${inputStyle}"/>

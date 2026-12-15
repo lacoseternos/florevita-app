@@ -12,7 +12,7 @@ export const ehPedidoSite = (o) => /(e-?comm|site)/i.test(String(o?.source || ''
 
 // Retorna { ini, fim, texto, mesmoDia } ou null (sem como estimar / horário específico).
 export function previsaoEntregaSite(o) {
-  if (!o || !ehPedidoSite(o)) return null;
+  if (!o || !ehPedidoSite(o) || ehRetirada(o)) return null;
   if (o.scheduledTime && o.scheduledTime !== '00:00') return null;
   const dia = String(o.scheduledDate || '').slice(0, 10);
   const tk = _turno(o), tw = TURNOS_SITE[tk];
@@ -28,4 +28,30 @@ export function previsaoEntregaSite(o) {
   }
   if (tw) return { ini: tw[0], fim: tw[1], mesmoDia: false, texto: `até ${_hm(tw[1])} (turno ${tw[2]})` };
   return null;
+}
+
+// ── RETIRADA (Marcia 15/dez/2026) ──────────────────────────────────────────
+// Retirada só na loja Novo Aleixo: Seg–Sex 9h às 18h20 · Sáb 9h às 16h · Dom fechado.
+// Prazo: pronta 1 hora depois do pagamento (sem pagamento ainda: do pedido).
+// Se a loja ainda não abriu / o turno escolhido começa depois, vale o mais tarde.
+// Outro dia: a partir da abertura (ou do início do turno escolhido).
+// Equipe: "Retirada pronta até HH:MM" · cliente: "Retirada disponível a partir das HH:MM".
+export const LOJA_RETIRADA_HORARIO = 'Seg a Sex 9h às 18h20 · Sáb 9h às 16h · Dom fechado';
+const _ABRE = 540;                                                 // 09:00
+const _FECHA = (dow) => (dow === 6 ? 960 : dow === 0 ? 0 : 1100); // sáb 16:00 · seg–sex 18:20
+export const ehRetirada = (o) => /retirada/i.test(String(o?.type || o?.tipo || '')) || !!o?.retiradaLoja;
+export function previsaoRetirada(o) {
+  if (!o || !ehRetirada(o)) return null;
+  if (o.scheduledTime && o.scheduledTime !== '00:00') return null; // horário combinado vale
+  if (/UBER/i.test(String(o.notes || ''))) return null;           // Retirada Uber tem prazo próprio
+  const dia = String(o.scheduledDate || '').slice(0, 10);
+  if (!dia) return null;
+  const dow = new Date(dia + 'T12:00:00Z').getUTCDay();
+  const tw = TURNOS_SITE[_turno(o)];
+  const inicio = Math.max(_ABRE, tw ? tw[0] : 0);
+  const base = o.paymentApprovedAt || o.createdAt;
+  let min = inicio;
+  if (base && _diaMz(base) === dia) { const b = _minMz(base); if (b != null) min = Math.max(inicio, b + 60); }
+  return { min, hora: _hm(min), passouDoHorario: min > _FECHA(dow),
+    equipe: `Retirada pronta até ${_hm(min)}`, cliente: `Retirada disponível a partir das ${_hm(min)}` };
 }

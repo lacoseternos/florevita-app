@@ -1,4 +1,4 @@
-import { previsaoEntregaSite } from '../utils/previsaoEntrega.js';
+import { previsaoEntregaSite, previsaoRetirada, ehRetirada } from '../utils/previsaoEntrega.js';
 import { S, API } from '../state.js';
 import { $c } from '../utils/formatters.js';
 import { GET, PUT } from '../services/api.js';
@@ -556,7 +556,7 @@ function _printComandaInternal(orderId, opts){
     </div>` : '';
 
   // Linha de entrega estimada p/ injetar no bloco ENTREGA\u00B7TURNO\u00B7HOR\u00C1RIO.
-  const siteEstimativaLinha = (_ehSite && siteEstimativaTxt)
+  const siteEstimativaLinha = (_ehSite && siteEstimativaTxt && !ehRetirada(o))
     ? `<div style="font-size:13px;font-weight:900;color:#065F46;margin-top:3px;">\u23F1\uFE0F ENTREGA ESTIMADA: ${siteEstimativaTxt}</div>` : '';
 
   // ── ENTREGADOR ─────────────────────────────────────────────
@@ -680,6 +680,7 @@ function _printComandaInternal(orderId, opts){
     ? `<div style="background:linear-gradient(135deg,#FEF3C7,#FDE68A);border:3px solid #B45309;border-radius:10px;padding:10px 14px;margin-bottom:6px;text-align:center;">
         <div style="font-size:10px;color:#7C2D12;font-weight:700;letter-spacing:1.5px;">\u{1F3EA} RETIRADA NA LOJA</div>
         <div style="font-size:22px;font-weight:900;color:#7C2D12;line-height:1.1;margin-top:2px;">${pickupUnitLabel}</div>
+        ${(() => { const pr = previsaoRetirada(o); return pr ? `<div style="font-size:15px;font-weight:900;color:#7C2D12;margin-top:4px;">\u23F1\uFE0F ${UC(pr.equipe)}</div>` : ''; })()}
        </div>`
     : '';
 
