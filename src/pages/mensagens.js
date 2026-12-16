@@ -13,7 +13,12 @@ import { toast } from '../utils/helpers.js';
 import { esc } from '../utils/formatters.js';
 
 // Categorias padrão sugeridas no campo (sempre aparecem no datalist).
-const CATEGORIAS_PADRAO = ['Atendimento', 'Recuperação', 'Pós-venda', 'Cobrança', 'Entrega', 'Agradecimento', 'Dúvidas frequentes'];
+// A ordem segue o caminho do pedido (Marcia 16/dez) e vale também na tela.
+const CATEGORIAS_PADRAO = ['Primeiro contato', 'Produtos e cartão', 'Dados e pagamento', 'Retomar pedido', 'Dúvidas sobre entrega', 'Pedido em rota', 'Falar com o presenteado', 'Retirada na loja', 'Pós-venda', 'iFood'];
+const _ordemCat = (a, b) => {
+  const p = (c) => { const i = CATEGORIAS_PADRAO.indexOf(c); return i < 0 ? 99 : i; };
+  return p(a) - p(b) || a.localeCompare(b);
+};
 const GRUPOS_IMG_PADRAO = ['Pelúcias', 'Chocolates', 'Balões', 'Polaroids', 'Cestas e Kits', 'Buquês', 'Formas de pagamento'];
 
 function podeGerir() {
@@ -56,6 +61,7 @@ const _ESTILO = `<style>
   .qm-busca input:focus{outline:none;border-color:var(--rose);}
   .qm-busca span{position:absolute;left:14px;top:50%;transform:translateY(-50%);font-size:16px;opacity:.6;}
   .qm-chips{display:flex;gap:6px;overflow-x:auto;padding-bottom:4px;margin-bottom:12px;scrollbar-width:thin;}
+  @media(min-width:700px){.qm-chips{flex-wrap:wrap;overflow:visible;}}
   .qm-chip{white-space:nowrap;border:1px solid var(--border);background:#fff;border-radius:20px;padding:6px 12px;font-size:12px;font-weight:700;cursor:pointer;color:#475569;}
   .qm-chip.on{background:var(--rose);border-color:var(--rose);color:#fff;}
   .qm-chip small{opacity:.7;font-weight:600;}
@@ -107,8 +113,8 @@ function _renderMsgs() {
 
   const shared = all.filter(m => m.scope !== 'personal');
   const myFavs = all.filter(m => m.scope === 'personal' && String(m.ownerId || '') === meId);
-  const suggestions = gerir ? all.filter(m => m.scope === 'personal' && String(m.ownerId || '') !== meId) : [];
-  const cats = [...new Set(shared.map(m => m.category || 'Geral'))].sort((a, b) => a.localeCompare(b));
+  const suggestions = _sugestoes(all);
+  const cats = [...new Set(shared.map(m => m.category || 'Geral'))].sort(_ordemCat);
   const chavesValidas = new Set(['__todas', '__favs', ...cats]);
   if (gerir) chavesValidas.add('__sugestoes');
   const catSel = (S._quickMsgCat && chavesValidas.has(S._quickMsgCat)) ? S._quickMsgCat : '__todas';
@@ -128,26 +134,7 @@ function _renderMsgs() {
     ...(gerir ? [chip('__sugestoes', '💡 Sugestões da equipe', suggestions.length)] : []),
   ].join('');
 
-  const card = (m) => {
-    const id = String(m._id);
-    const podeEditar = mode === 'fav' || (mode === 'shared' && gerir);
-    const credito = mode === 'sug' ? `por ${esc(m.ownerName || 'colaboradora')}` : (m.suggestedByName ? `💡 sugerido por ${esc(m.suggestedByName)}` : '');
-    const busca = _norm([m.title, m.text, m.category].join(' '));
-    return `<div class="qm-card" data-qm-item data-busca="${esc(busca)}">
-      <div style="display:flex;justify-content:space-between;gap:6px;align-items:flex-start;">
-        <div style="min-width:0;">
-          ${mode !== 'shared' || credito ? `<div class="qm-cat">${mode !== 'shared' ? esc(m.category || 'Geral') : ''}${credito ? ` <span style="color:#94A3B8;text-transform:none;letter-spacing:0;font-weight:600;">${mode !== 'shared' ? '· ' : ''}${credito}</span>` : ''}</div>` : ''}
-          <div class="qm-tit" data-qm-hl>${esc(m.title || '(sem título)')}</div>
-        </div>
-        ${podeEditar ? `<div style="display:flex;gap:4px;flex-shrink:0;"><button class="qm-mini" data-qm-edit="${id}" title="Editar">✏️</button><button class="qm-mini" data-qm-del="${id}" title="Excluir">🗑️</button></div>` : ''}
-      </div>
-      <div class="qm-txt" data-qm-abrir data-qm-hl title="Toque para ver tudo">${esc(m.text || '')}</div>
-      <div class="qm-acoes">
-        <button class="qm-copiar" data-qm-copy="${id}">📋 Copiar</button>
-        ${mode === 'sug' ? `<button class="qm-copiar" style="background:#15803D;" data-qm-promote="${id}">✅ Aceitar</button>` : ''}
-      </div>
-    </div>`;
-  };
+  const card = (m) => _cardMsg(m, mode);
 
   let corpo;
   if (S._quickMsgsLoading && !all.length) corpo = '<div class="empty card"><div class="empty-icon">⏳</div><p>Carregando mensagens...</p></div>';
@@ -163,11 +150,83 @@ function _renderMsgs() {
   } else corpo = `<div class="qm-grade">${filtered.map(card).join('')}</div>`;
 
   return `
-  <div class="qm-busca"><span>🔎</span><input id="qm-q" type="search" placeholder="Procurar: pix, endereço, atraso, cartão, entrega…" value="${esc(S._qmBusca || '')}" autocomplete="off"/></div>
+  <div class="qm-busca"><span>🔎</span><input id="qm-q" type="search" placeholder="Procurar no título ou no texto: pix, endereço, cartão…" value="${esc(S._qmBusca || '')}" autocomplete="off"/></div>
   <div class="qm-chips">${chips}</div>
   ${mode === 'sug' ? '<div style="font-size:11.5px;color:#64748B;margin:-4px 0 10px;">Ao aceitar, a sugestão vai para a categoria escolhida e sai daqui.</div>' : ''}
-  <div id="qm-lista">${corpo}</div>
-  <div id="qm-vazio" class="empty card" style="display:none;"><div class="empty-icon">🔎</div><p>Nada encontrado. Tente outra palavra ou toque em <b>Todas</b>.</p></div>`;
+  <div id="qm-achados"></div>
+  <div id="qm-lista">${corpo}</div>`;
+}
+
+// Favoritas das outras (gerência). As que já são padrão da loja não repetem.
+function _sugestoes(all) {
+  if (!podeGerir()) return [];
+  const padrao = new Set(all.filter(m => m.scope !== 'personal').map(m => _norm(m.text).trim()));
+  return all.filter(m => m.scope === 'personal' && String(m.ownerId || '') !== meuId() && !padrao.has(_norm(m.text).trim()));
+}
+
+function _cardMsg(m, mode, comCategoria = false) {
+  const id = String(m._id);
+  const podeEditar = mode === 'fav' || (mode === 'shared' && podeGerir());
+  const credito = mode === 'sug' ? `por ${esc(m.ownerName || 'colaboradora')}` : (m.suggestedByName ? `💡 sugerido por ${esc(m.suggestedByName)}` : '');
+  const cat = (mode !== 'shared' || comCategoria) ? (mode === 'fav' && comCategoria ? '⭐ ' : '') + esc(m.category || 'Geral') : '';
+  return `<div class="qm-card">
+      <div style="display:flex;justify-content:space-between;gap:6px;align-items:flex-start;">
+        <div style="min-width:0;">
+          ${cat || credito ? `<div class="qm-cat">${cat}${credito ? ` <span style="color:#94A3B8;text-transform:none;letter-spacing:0;font-weight:600;">${cat ? '· ' : ''}${credito}</span>` : ''}</div>` : ''}
+          <div class="qm-tit" data-qm-hl>${esc(m.title || '(sem título)')}</div>
+        </div>
+        ${podeEditar ? `<div style="display:flex;gap:4px;flex-shrink:0;"><button class="qm-mini" data-qm-edit="${id}" title="Editar">✏️</button><button class="qm-mini" data-qm-del="${id}" title="Excluir">🗑️</button></div>` : ''}
+      </div>
+      <div class="qm-txt" data-qm-abrir data-qm-hl title="Toque para ver tudo">${esc(m.text || '')}</div>
+      <div class="qm-acoes">
+        <button class="qm-copiar" data-qm-copy="${id}">📋 Copiar</button>
+        ${mode === 'sug' ? `<button class="qm-copiar" style="background:#15803D;" data-qm-promote="${id}">✅ Aceitar</button>` : ''}
+      </div>
+    </div>`;
+}
+
+// Marca no texto as palavras procuradas (sem ligar pra acento/maiúscula).
+function _marcar(el, termos) {
+  const txt = el.textContent;
+  const mapa = []; let n = '';
+  [...txt].reduce((pos, ch) => { for (const c of _norm(ch).split('')) { n += c; mapa.push([pos, pos + ch.length]); } return pos + ch.length; }, 0);
+  const faixas = [];
+  termos.forEach(t => { for (let i = n.indexOf(t); i >= 0; i = n.indexOf(t, i + t.length)) faixas.push([mapa[i][0], mapa[i + t.length - 1][1]]); });
+  if (!faixas.length) return;
+  faixas.sort((a, b) => a[0] - b[0]);
+  let html = '', fim = 0;
+  faixas.forEach(([a, b]) => { if (b <= fim) return; a = Math.max(a, fim); html += esc(txt.slice(fim, a)) + '<mark class="qm-hl">' + esc(txt.slice(a, b)) + '</mark>'; fim = b; });
+  el.innerHTML = html + esc(txt.slice(fim));
+}
+
+// Busca nas mensagens: título, texto e categoria, em TODAS as categorias e
+// favoritas, qualquer que seja a aba aberta (Marcia 16/dez).
+function _buscarMsgs() {
+  const box = document.getElementById('qm-achados'), lista = document.getElementById('qm-lista');
+  if (!box || !lista) return;
+  const termos = _norm(S._qmBusca).split(/[^a-z0-9]+/).filter(Boolean);
+  lista.style.display = termos.length ? 'none' : '';
+  if (!termos.length) { box.innerHTML = ''; return; }
+  const all = Array.isArray(S._quickMsgs) ? S._quickMsgs : [];
+  const fontes = [
+    ...all.filter(m => m.scope !== 'personal').map(m => ({ m, mode: 'shared' })),
+    ...all.filter(m => m.scope === 'personal' && String(m.ownerId || '') === meuId()).map(m => ({ m, mode: 'fav' })),
+    ..._sugestoes(all).map(m => ({ m, mode: 'sug' })),
+  ].map(x => {
+    const tit = _norm(x.m.title), tudo = tit + ' ' + _norm(x.m.text) + ' ' + _norm(x.m.category);
+    return { ...x, n: termos.filter(t => tudo.includes(t)).length, nt: termos.filter(t => tit.includes(t)).length };
+  });
+  let achou = fontes.filter(x => x.n === termos.length), parecidas = false;
+  if (!achou.length && termos.length > 1) {
+    const fortes = termos.filter(t => t.length > 3);
+    achou = fontes.filter(x => fortes.some(t => (_norm(x.m.title) + ' ' + _norm(x.m.text)).includes(t))); parecidas = true;
+  }
+  achou.sort((a, b) => b.n - a.n || b.nt - a.nt);
+  box.innerHTML = achou.length
+    ? `<div style="font-size:12px;font-weight:700;color:#64748B;margin-bottom:8px;">${parecidas ? 'Nenhuma tem todas as palavras. Mais parecidas:' : `${achou.length} ${achou.length === 1 ? 'mensagem encontrada' : 'mensagens encontradas'}`}</div><div class="qm-grade">${achou.map(x => _cardMsg(x.m, x.mode, true)).join('')}</div>`
+    : '<div class="empty card"><div class="empty-icon">🔎</div><p>Nada encontrado no título nem no texto. Tente outra palavra.</p></div>';
+  box.querySelectorAll('[data-qm-hl]').forEach(el => _marcar(el, termos));
+  _bindCards();
 }
 
 function _renderImagens() {
@@ -196,6 +255,7 @@ function _renderImagens() {
 
 // Filtra na tela (sem redesenhar, pra não perder o foco do campo).
 function _aplicarBusca() {
+  if (S._qmTab !== 'imagens') return _buscarMsgs();
   const q = _norm(S._qmBusca || '').trim();
   const termos = q.split(/\s+/).filter(Boolean);
   let vis = 0;
@@ -212,16 +272,8 @@ function _aplicarBusca() {
   if (vazio) vazio.style.display = termos.length && temItens && !vis ? '' : 'none';
 }
 
-export function bindMensagens() {
-  const aba = S._qmTab === 'imagens' ? 'imagens' : 'msgs';
-  if (aba === 'msgs' && !S._quickMsgsLoaded && !S._quickMsgsLoading) carregarMensagens();
-  if (aba === 'imagens' && !S._imgsLoaded && !S._imgsLoading) carregarImagens();
-  document.querySelectorAll('[data-qm-tab]').forEach(b => { b.onclick = () => { S._qmTab = b.dataset.qmTab; S._qmBusca = ''; _reRender(); }; });
-  const q = document.getElementById('qm-q');
-  if (q) { q.oninput = () => { S._qmBusca = q.value; _aplicarBusca(); }; _aplicarBusca(); }
-
-  // ── Mensagens ──
-  document.querySelectorAll('[data-qm-cat]').forEach(b => { b.onclick = () => { S._quickMsgCat = b.dataset.qmCat; _reRender(); }; });
+// Botões dos cartões (lista normal e resultado da busca).
+function _bindCards() {
   document.querySelectorAll('[data-qm-abrir]').forEach(el => { el.onclick = () => el.classList.toggle('aberto'); });
   document.querySelectorAll('[data-qm-copy]').forEach(b => {
     b.onclick = async () => {
@@ -231,12 +283,25 @@ export function bindMensagens() {
       catch (_) { toast('Não consegui copiar — selecione e copie manualmente', true); }
     };
   });
-  document.getElementById('btn-qm-fav')?.addEventListener('click', () => showMensagemModal(null, { scope: 'personal' }));
   document.querySelectorAll('[data-qm-edit]').forEach(b => { b.onclick = () => showMensagemModal(b.dataset.qmEdit); });
   document.querySelectorAll('[data-qm-del]').forEach(b => { b.onclick = () => excluirMensagem(b.dataset.qmDel); });
+  if (podeGerir()) document.querySelectorAll('[data-qm-promote]').forEach(b => { b.onclick = () => showMensagemModal(null, { promoteFrom: b.dataset.qmPromote }); });
+}
+
+export function bindMensagens() {
+  const aba = S._qmTab === 'imagens' ? 'imagens' : 'msgs';
+  if (aba === 'msgs' && !S._quickMsgsLoaded && !S._quickMsgsLoading) carregarMensagens();
+  if (aba === 'imagens' && !S._imgsLoaded && !S._imgsLoading) carregarImagens();
+  document.querySelectorAll('[data-qm-tab]').forEach(b => { b.onclick = () => { S._qmTab = b.dataset.qmTab; S._qmBusca = ''; _reRender(); }; });
+  const q = document.getElementById('qm-q');
+  if (q) { q.oninput = () => { S._qmBusca = q.value; _aplicarBusca(); }; _aplicarBusca(); }
+
+  // ── Mensagens ──
+  document.querySelectorAll('[data-qm-cat]').forEach(b => { b.onclick = () => { S._quickMsgCat = b.dataset.qmCat; S._qmBusca = ''; _reRender(); }; });
+  _bindCards();
+  document.getElementById('btn-qm-fav')?.addEventListener('click', () => showMensagemModal(null, { scope: 'personal' }));
   if (podeGerir()) {
     document.getElementById('btn-qm-nova')?.addEventListener('click', () => showMensagemModal(null, { scope: 'shared' }));
-    document.querySelectorAll('[data-qm-promote]').forEach(b => { b.onclick = () => showMensagemModal(null, { promoteFrom: b.dataset.qmPromote }); });
   }
 
   // ── Imagens ──

@@ -1,5 +1,5 @@
 // ── 📦 CONTAGEM SEMANAL DE EMBALAGENS COREANAS (Marcia 04/nov/2026) ──
-// Toda quarta, às 17h30, abre no perfil de quem é da montagem. Compara por
+// Toda quinta, às 17h30, abre no perfil de quem é da montagem. Compara por
 // modelo com a contagem anterior. Quem preenche também pode incluir modelo.
 import { S } from '../state.js';
 import { GET, PUT } from '../services/api.js';
@@ -85,7 +85,7 @@ function _resumo() {
   box.innerHTML = abaixo ? `<span style="color:#B91C1C;">${abaixo} modelo(s) abaixo da meta · faltam ${falta} embalagens para repor</span>` : (vazios ? '' : '<span style="color:#15803D;">✅ Todos os modelos na meta</span>');
 }
 
-// Abre sozinho a partir de quarta 17h30 para quem é da montagem, até ser contada.
+// Abre sozinho a partir de quinta 17h30 para quem é da montagem, até ser contada.
 export function checarPopupCoreanas() {
   if (!S.user || document.getElementById('cor-popup') || document.getElementById('prio-popup')) return;
   carregar();

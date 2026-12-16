@@ -853,7 +853,10 @@ function _printComandaInternal(orderId, opts){
     ${unidadeBlock}
 
     <!-- Cartao -->
-    ${o.cardBlank
+    ${_ehIfood && (o.cardBlank || !String(o.cardMessage||'').trim())
+      ? `<div style="background:#FEF2F2;border:2px solid #EA1D2C;padding:6px 10px;border-radius:6px;font-size:12px;font-weight:700;text-transform:none;line-height:1.35;color:#7F1D1D;">
+      💌 <strong>CARTÃO:</strong> sem mensagem. ⚠️ Conferir o chat do iFood para ver se o cliente passou uma mensagem para o cartão.</div>`
+      : o.cardBlank
       ? `<div style="background:#FDF4F7;border-left:4px solid ${cor};padding:5px 10px;border-radius:0 6px 6px 0;font-size:10px;text-transform:none;line-height:1.3;">
       \u{1F48C} <strong>CART\u00c3O:</strong> Cliente solicitou cart\u00e3o em branco</div>`
       : (o.cardMessage?`<div style="background:#FDF4F7;border-left:4px solid ${cor};padding:5px 10px;border-radius:0 6px 6px 0;font-size:10px;text-transform:none;line-height:1.3;">
