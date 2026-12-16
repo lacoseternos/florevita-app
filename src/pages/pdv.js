@@ -2535,8 +2535,29 @@ export async function finalizePDV(){
   }
 }
 
+// Falta um dado: abre a ficha em que o campo está, rola até ele e destaca em
+// vermelho (Marcia 16/dez). Recebe seletores em ordem de preferência.
+function _irAoCampo(...seletores) {
+  const achar = () => seletores.map(s => document.querySelector(s)).find(Boolean);
+  let el = achar();
+  if (!el) return;
+  const ficha = Number(el.closest('[data-ficha]')?.dataset.ficha) || 0;
+  const grade = el.closest('.pdv-grid.fichas');
+  if (ficha && grade && grade.dataset.f !== String(ficha)) window.pdvFicha(ficha);
+  // depois do foco automático da troca de ficha (50 ms)
+  setTimeout(() => {
+    el = achar(); // a tela pode ter sido redesenhada
+    if (!el) return;
+    try { el.focus({ preventScroll: true }); } catch (_) {}
+    el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    const antes = el.style.boxShadow;
+    el.style.boxShadow = '0 0 0 4px rgba(220,38,38,.45)';
+    setTimeout(() => { el.style.boxShadow = antes; }, 4000);
+  }, 120);
+}
+
 export async function _finalizePDV(opts = {}){
-  if(!PDV.cart.length) return toast('\u274C Adicione produtos');
+  if(!PDV.cart.length) { _irAoCampo('#pdv-prod-search'); return toast('\u274C Adicione produtos', true); }
   try { _ffAjustarPrecos(); _ffSyncBrinde(); } catch (_) {}
   // Brinde no carrinho \u2192 anota nas observa\u00E7\u00F5es (o pedido entra com a barrinha rosa).
   { const br = (PDV.cart || []).filter(i => i.brindeFF).map(i => String(i.name || '').replace('\uD83C\uDF81 Brinde Flower Friday \u2014 ', ''));
@@ -2548,6 +2569,7 @@ export async function _finalizePDV(opts = {}){
       const need = it.qty * porUni;
       const fotos = (it.userPhotos || []).filter(p => typeof p === 'string' && p.startsWith('data:'));
       if (fotos.length < need) {
+        _irAoCampo(`label:has([data-pdv-polaroid-file="${it.id}"])`);
         return toast(`\u274C Faltam fotos pra "${it.name}" (${fotos.length}/${need}). Anexe antes de finalizar.`, true);
       }
     }
@@ -2569,16 +2591,17 @@ export async function _finalizePDV(opts = {}){
   const checkUnidade = podeCriarPedido(S.user, tipoSlug, destinoSlug);
   if(!checkUnidade.ok){
     toast('\u274C ' + checkUnidade.reason, true);
+    _irAoCampo(tipoSlug === 'retirada' ? '#pdv-pickup-unit' : '#pdv-sale-unit');
     return;
   }
   const validUnitsCheck = ['Loja Novo Aleixo','Loja Allegro Mall','CDLE'];
-  if(!validUnitsCheck.includes(S.user.unit)&&!PDV.saleUnit) return toast('\u274C Selecione a unidade de venda');
+  if(!validUnitsCheck.includes(S.user.unit)&&!PDV.saleUnit) { _irAoCampo('#pdv-sale-unit'); return toast('\u274C Selecione a unidade de venda', true); }
   // Valida unidade para Admin
-  if((S.user.unit==='Todas'||( S.user?.role==='Administrador'||S.user?.cargo==='admin'))&&!PDV.saleUnit) return toast('\u274C Selecione a unidade de venda');
+  if((S.user.unit==='Todas'||( S.user?.role==='Administrador'||S.user?.cargo==='admin'))&&!PDV.saleUnit) { _irAoCampo('#pdv-sale-unit'); return toast('\u274C Selecione a unidade de venda', true); }
   // Marcia (06/jun/2026): canal de venda OBRIGATORIO
   if(!PDV.salesChannel || !String(PDV.salesChannel).trim()){
     toast('\u274C Selecione o CANAL DE VENDA (WhatsApp / Balc\u00E3o / iFood / Giuliana) antes de finalizar', true);
-    document.getElementById('pdv-sales-channel')?.focus();
+    _irAoCampo('#pdv-sales-channel');
     return;
   }
   // Marcia (06/jun/2026): se for Multiplo, valida que a soma bate com o total.
@@ -2587,8 +2610,11 @@ export async function _finalizePDV(opts = {}){
   // before initialization"). Calcula o total localmente.
   if (PDV.payment === 'Multiplo') {
     const splits = Array.isArray(PDV.paymentSplits) ? PDV.paymentSplits : [];
+    if (splits.length < 2) _irAoCampo('#pdv-split-add');
     if (splits.length < 2) return toast('\u274C Multiplas formas: adicione pelo menos 2 formas de pagamento', true);
     if (splits.some(sp => !sp.method || !(parseFloat(sp.amount)||0))) {
+      const _i = splits.findIndex(sp => !sp.method || !(parseFloat(sp.amount)||0));
+      _irAoCampo(splits[_i].method ? `[data-split-amount="${_i}"]` : `[data-split-method="${_i}"]`);
       return toast('\u274C Multiplas formas: preencha m\u00E9todo e valor em todas as linhas', true);
     }
     const _subMult = PDV.cart.reduce((s,i) => s + (Number(i.price)||0)*(Number(i.qty)||0), 0);
@@ -2597,6 +2623,7 @@ export async function _finalizePDV(opts = {}){
     const _totalMult = _tAntes - creditoEfetivoPDV(_tAntes);
     const soma = splits.reduce((s, sp) => s + (parseFloat(sp.amount)||0), 0);
     if (Math.abs(soma - _totalMult) > 0.01) {
+      _irAoCampo('[data-split-amount]');
       return toast(`\u274C Soma das formas (R$${soma.toFixed(2)}) deve ser igual ao total (R$${_totalMult.toFixed(2)})`, true);
     }
   }
@@ -2612,19 +2639,20 @@ export async function _finalizePDV(opts = {}){
   const _semFone = ['iFood', 'Giuliana'].includes(PDV.salesChannel);
   if (_semFone && !/^[A-Za-z0-9-]{3,}$/.test(String(PDV.localizador || '').trim())) {
     toast('\u274C Informe o LOCALIZADOR do pedido ' + PDV.salesChannel + ' (números ou números e letras)', true);
-    document.getElementById('pdv-localizador')?.focus();
+    _irAoCampo('#pdv-localizador');
     return;
   }
-  if (!_isBalcao && !PDV.clientId && !PDV.clientName) return toast('\u274C Informe o nome do cliente');
-  if (!_isBalcao && !_semFone && !PDV.clientId && !PDV.clientPhone) return toast('\u274C WhatsApp do cliente \u00E9 obrigat\u00F3rio');
+  if (!_isBalcao && !PDV.clientId && !PDV.clientName) { _irAoCampo('#qr-name', '#pdv-phone-search'); return toast('\u274C Informe o nome do cliente', true); }
+  if (!_isBalcao && !_semFone && !PDV.clientId && !PDV.clientPhone) { _irAoCampo('#qr-phone', '#pdv-phone-search'); return toast('\u274C WhatsApp do cliente \u00E9 obrigat\u00F3rio', true); }
   // ── VALIDA\u00C7\u00D5ES OBRIGAT\u00D3RIAS ──────────────────────────────
   if (!_isBalcao && !PDV.clientId && !PDV.clientName?.trim()){
     toast('\u274C Nome do cliente \u00E9 obrigat\u00F3rio');
-    document.getElementById('pdv-phone-search')?.focus();
+    _irAoCampo('#qr-name','#pdv-phone-search');
     return;
   }
   if (!_isBalcao && !_semFone && !PDV.clientId && !PDV.clientPhone?.trim()){
-    toast('\u274C WhatsApp do cliente \u00E9 obrigat\u00F3rio');
+    toast('\u274C WhatsApp do cliente \u00E9 obrigat\u00F3rio', true);
+    _irAoCampo('#qr-phone', '#pdv-phone-search');
     return;
   }
   // Venda rápida: entrega = o momento exato da venda (data + hora de Manaus),
@@ -2639,7 +2667,7 @@ export async function _finalizePDV(opts = {}){
   // Retirada Uber: destinatário = o próprio cliente; hoje, no horário do prazo.
   if (PDV._quickUber) {
     const prontoAs = _uberProntoAs();
-    if (!prontoAs) { toast('❌ Escolha em quantos minutos ou a que horas tem que estar pronto', true); return; }
+    if (!prontoAs) { _irAoCampo('[onchange*="_uberHora"]', '[onclick*="_uberMin"]'); toast('❌ Escolha em quantos minutos ou a que horas tem que estar pronto', true); return; }
     const _p = _manausAgora();
     PDV.type = 'Retirada';
     PDV.pickupUnit = normalizeUnidade(PDV.saleUnit) || PDV.pickupUnit || 'novo_aleixo';
@@ -2660,37 +2688,42 @@ export async function _finalizePDV(opts = {}){
   if(PDV.type==='Delivery'||PDV.type==='Retirada'){
     if(!PDV.deliveryDate){
       toast('\u274C Data de entrega \u00E9 obrigat\u00F3ria');
-      document.getElementById('pdv-date')?.focus();
+      _irAoCampo('#pdv-date');
       return;
     }
     if(!PDV.deliveryPeriod){
-      toast('\u274C Turno de entrega \u00E9 obrigat\u00F3rio');
+      toast('\u274C Turno de entrega \u00E9 obrigat\u00F3rio', true);
+      _irAoCampo('#pdv-period');
       return;
     }
     // 🚫 Domingo fechado a partir de 01/12/2026 (Marcia 25/nov).
     if (PDV.deliveryDate >= '2026-12-01' && new Date(PDV.deliveryDate + 'T12:00:00Z').getUTCDay() === 0) {
       toast('🚫 A partir de dezembro não abrimos aos domingos. Escolha outra data.', true);
-      document.getElementById('pdv-date')?.focus();
+      _irAoCampo('#pdv-date');
       return;
     }
   }
   if (PDV.type === 'Retirada' && !PDV._quickUber && normalizeUnidade(PDV.pickupUnit) === 'cdle') {
     toast('\u274C Retirada só na Loja Novo Aleixo — o CD não faz retirada', true);
+    _irAoCampo('#pdv-pickup-unit');
     return;
   }
   if(PDV.type==='Retirada'&&!PDV.pickupUnit){
-    toast('\u274C Selecione a loja de retirada');
+    toast('\u274C Selecione a loja de retirada', true);
+    _irAoCampo('#pdv-pickup-unit');
     return;
   }
   // Retirada: como o cliente quer pagar
   if (PDV.type === 'Retirada') {
     if (!PDV.pickupPayMode) {
-      toast('\u274C Selecione como o cliente quer pagar (Pago / Total na retirada / Parcial)');
+      toast('\u274C Selecione como o cliente quer pagar (Pago / Total na retirada / Parcial)', true);
+      _irAoCampo('[data-pickup-mode]');
       return;
     }
     if (PDV.pickupPayMode === 'parcial') {
       if (!PDV.pickupParcialMethod) {
-        toast('\u274C Escolha Pix ou Link para o pagamento agora');
+        toast('\u274C Escolha Pix ou Link para o pagamento agora', true);
+        _irAoCampo('[data-pickup-parcial-method]');
         return;
       }
       // Calcula total atual
@@ -2710,6 +2743,7 @@ export async function _finalizePDV(opts = {}){
       }
       // Valida: > 0 e < total (pendente real, nao zero)
       if (pago <= 0 || pago >= totAtual) {
+        _irAoCampo('#pdv-pickup-parcial-amt');
         toast('\u274C Valor pago agora inv\u00E1lido \u2014 deve ser maior que 0 e menor que o total (' + (window.$c ? window.$c(totAtual) : 'R$ ' + totAtual.toFixed(2)) + ')');
         return;
       }
@@ -2719,41 +2753,42 @@ export async function _finalizePDV(opts = {}){
     // Cidade (taxa de entrega)
     if(!PDV.city?.trim()){
       toast('\u274C Selecione a cidade de entrega');
-      document.getElementById('pdv-city-sel')?.focus();
+      _irAoCampo('#pdv-city-sel');
       return;
     }
     // Zona (taxa de entrega)
     if(!PDV.zone?.trim()){
       toast('\u274C Selecione a zona / bairro da taxa de entrega');
-      document.getElementById('pdv-zone-sel')?.focus();
+      _irAoCampo('#pdv-zone-sel');
       return;
     }
     // Rua
     if(!PDV.street?.trim()){
       toast('\u274C Rua / Avenida do endere\u00E7o \u00E9 obrigat\u00F3ria');
-      document.getElementById('pdv-street')?.focus();
+      _irAoCampo('#pdv-street');
       return;
     }
     // Numero
     if(!PDV.number?.trim()){
       toast('\u274C N\u00FAmero do endere\u00E7o \u00E9 obrigat\u00F3rio');
-      document.getElementById('pdv-number')?.focus();
+      _irAoCampo('#pdv-number');
       return;
     }
     // Bairro
     if(!PDV.neighborhood?.trim()){
       toast('\u274C Bairro de entrega \u00E9 obrigat\u00F3rio');
-      document.getElementById('pdv-neighborhood')?.focus();
+      _irAoCampo('#pdv-neighborhood');
       return;
     }
     // Condominio (se marcado)
     if(PDV.isCondominium&&!PDV.condName?.trim()){
       toast('\u274C Nome do condom\u00EDnio \u00E9 obrigat\u00F3rio');
-      document.getElementById('pdv-cond-name')?.focus();
+      _irAoCampo('#pdv-cond-name');
       return;
     }
     if(PDV.isCondominium&&(!PDV.block||!PDV.apt)){
-      toast('\u274C Bloco e apartamento s\u00E3o obrigat\u00F3rios para condom\u00EDnio');
+      toast('\u274C Bloco e apartamento s\u00E3o obrigat\u00F3rios para condom\u00EDnio', true);
+      _irAoCampo(!PDV.block ? '#pdv-block' : '#pdv-apt');
       return;
     }
   }
@@ -2767,12 +2802,12 @@ export async function _finalizePDV(opts = {}){
   if (!_isBalcao) {
     if (!PDV.recipient || !String(PDV.recipient).trim()) {
       toast('\u274C Destinat\u00E1rio \u00E9 obrigat\u00F3rio', true);
-      document.getElementById('pdv-recipient')?.focus();
+      _irAoCampo('#pdv-recipient');
       return;
     }
     if (!PDV.recipientPhone || !String(PDV.recipientPhone).trim()) {
       toast('\u274C WhatsApp/telefone do destinat\u00E1rio \u00E9 obrigat\u00F3rio', true);
-      document.getElementById('pdv-recip-phone')?.focus();
+      _irAoCampo('#pdv-recip-phone');
       return;
     }
   }
