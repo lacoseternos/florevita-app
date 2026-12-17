@@ -632,11 +632,13 @@ export function showPostOrderPopup(o){
     const doAprovar = async () => {
       // Aprovacao manual exige senha (exceto Balcão/iFood/Giuliana). Vale
       // tambem aqui no pop-up de resumo pos-lancamento.
-      if (typeof window.aprovarComSenha === 'function' && !(await window.aprovarComSenha(o))) return;
+      const _ap = typeof window.aprovarComSenha === 'function' ? await window.aprovarComSenha(o) : true;
+      if (!_ap) return;
+      const _extraAp = typeof _ap === 'object' ? _ap : {};
       try{
         const { PUT } = await import('../services/api.js');
-        await PUT('/orders/'+o._id, { paymentStatus:'Aprovado' });
-        const updated = { ...o, paymentStatus:'Aprovado' };
+        await PUT('/orders/'+o._id, { paymentStatus:'Aprovado', ..._extraAp });
+        const updated = { ...o, paymentStatus:'Aprovado', ..._extraAp };
         S.orders = S.orders.map(x => x._id===o._id ? updated : x);
         invalidateCache('orders');
         // Registra receita SO agora (apos aprovacao)

@@ -65,11 +65,27 @@ export function ligarCampoComprovante(id = 'cp', onChange = () => {}) {
   return () => dataUrl;
 }
 
-export async function enviarComprovante(order, { metodo, valor, imagem }) {
+export async function enviarComprovante(order, { metodo, valor, imagem, tipo = 'falta', detalhe = '' }) {
   return POST('/comprovantes', {
     orderId: order._id, orderNumber: order.orderNumber || order.numero || '',
-    clientName: order.clientName || order.recipient || '', metodo, valor, imagem,
+    clientName: order.clientName || order.recipient || '', metodo, valor, imagem, tipo, detalhe,
   });
+}
+
+// ── Aviso no topo da gerência: "📎 3 a conferir" ──
+let _pend = 0, _pendAt = 0, _pendBusca = false;
+function _buscarPendentes(forcar = false) {
+  if (_pendBusca || (!forcar && Date.now() - _pendAt < 120000)) return;
+  _pendBusca = true;
+  GET('/comprovantes/pendentes').then((r) => {
+    const n = Number(r?.n) || 0, mudou = n !== _pend; _pend = n;
+    if (mudou) import('../main.js').then(m => m.render()).catch(() => {});
+  }).catch(() => {}).finally(() => { _pendBusca = false; _pendAt = Date.now(); });
+}
+export function renderComprovantesTopo() {
+  if (!S.user || !ehGerencia()) return '';
+  _buscarPendentes();
+  return _pend ? `<button type="button" onclick="abrirComprovantes()" title="Comprovantes de pagamento para você conferir" style="display:inline-flex;align-items:center;gap:5px;background:#FEF3C7;border:1px solid #F59E0B;color:#92400E;padding:4px 11px;border-radius:20px;font-size:11px;font-weight:800;white-space:nowrap;cursor:pointer;">📎 ${_pend} a conferir</button>` : '';
 }
 
 // ── Lista pra gerência ─────────────────────────────────────────────
@@ -85,7 +101,7 @@ export async function abrirComprovantes() {
   el.style.cssText = 'position:fixed;inset:0;z-index:99990;background:rgba(15,23,42,.6);display:flex;align-items:flex-start;justify-content:center;padding:30px 12px;overflow:auto;';
   el.innerHTML = `<div style="background:#fff;border-radius:14px;max-width:760px;width:100%;padding:16px 18px;">
     <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;">
-      <div><div style="font-weight:900;font-size:17px;">📎 Comprovantes do "falta pagar"</div>
+      <div><div style="font-weight:900;font-size:17px;">📎 Comprovantes de pagamento</div>
       <div id="fv-cp-sub" style="font-size:12px;color:#64748B;">Carregando…</div></div>
       <button type="button" class="btn btn-ghost" id="fv-cp-x">Fechar</button></div>
     <div id="fv-cp-list" style="margin-top:12px;"></div></div>`;
@@ -97,12 +113,14 @@ export async function abrirComprovantes() {
   try { dados = await GET('/comprovantes'); } catch (e) { el.querySelector('#fv-cp-sub').textContent = 'Erro: ' + (e.message || ''); return; }
   const lista = dados?.comprovantes || [];
   const pend = lista.filter(c => !c.conferidoEm).length;
+  _buscarPendentes(true);
+  const _TIPO = { aprovacao: 'Aprovação do pedido', sinal: 'Sinal', falta: 'Falta pagar' };
   el.querySelector('#fv-cp-sub').textContent = `${lista.length} comprovante(s) · ${pend} a conferir · as fotos somem sozinhas após ${dados?.diasGuarda || 30} dias`;
   const box = el.querySelector('#fv-cp-list');
   if (!lista.length) { box.innerHTML = '<div style="padding:20px;text-align:center;color:#94A3B8;">Nenhum comprovante ainda.</div>'; return; }
   box.innerHTML = lista.map(c => `<div style="border:1px solid ${c.conferidoEm ? '#BBF7D0' : '#FDE68A'};background:${c.conferidoEm ? '#F0FDF4' : '#FFFBEB'};border-radius:10px;padding:10px 12px;margin-bottom:8px;">
     <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:center;">
-      <div style="font-size:13px;"><b>#${_esc(String(c.orderNumber || '').replace(/^PED-?/i, ''))}</b> · ${_esc(c.clientName)} · <b>${_brl(c.valor)}</b> no ${_esc(c.metodo)}
+      <div style="font-size:13px;"><b>#${_esc(String(c.orderNumber || '').replace(/^PED-?/i, ''))}</b> · ${_esc(c.clientName)} · <b>${_brl(c.valor)}</b> no ${_esc(c.metodo)}${c.detalhe ? ` (${_esc(c.detalhe)})` : ''} <span style="font-size:10px;font-weight:800;background:#E0F2FE;color:#075985;border-radius:999px;padding:2px 7px;">${_TIPO[c.tipo] || _TIPO.falta}</span>
         <div style="font-size:11px;color:#64748B;">${_esc(c.colabNome)} em ${_dt(c.criadoEm)}${c.conferidoEm ? ` · ✅ conferido por ${_esc(c.conferidoPor)} em ${_dt(c.conferidoEm)}` : ''}</div></div>
       <div style="display:flex;gap:6px;">
         <button type="button" class="btn btn-ghost btn-sm" data-cp-ver="${c._id}">🖼️ Ver foto</button>

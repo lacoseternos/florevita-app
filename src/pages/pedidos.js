@@ -2,6 +2,7 @@ import { formasDoPedido, somarPorForma } from '../utils/formasPagamento.js';
 import { S, BAIRROS_MANAUS, DELIVERY_FEES } from '../state.js';
 import { $c, $d, sc, ini, esc, fmtOrderNum, normalizePaymentStatus, PAY_STATUS_OPTIONS } from '../utils/formatters.js';
 import { GET, PUT, PATCH, DELETE, POST } from '../services/api.js';
+import { ehGerencia } from '../services/comprovantes.js';
 import { toast, searchOrders, renderOrderSearchBar, casaLocalizador } from '../utils/helpers.js';
 import { can, findColab, getColabs } from '../services/auth.js';
 import { invalidateCache } from '../services/cache.js';
@@ -3508,8 +3509,11 @@ export async function showEditOrderModal(orderId){
       // pagamento que não estava aprovado (via troca explícita do modo acima).
       // Editar um produto NUNCA aprova sozinho.
       const _PG_APROV = ['Aprovado','Pago','Pago na Entrega','Recebido'];
+      let _extraAprov = {}; // atendente: forma + comprovante no lugar da senha
       if (_PG_APROV.includes(paymentStatusNovo) && !_PG_APROV.includes(o.paymentStatus)) {
-        if (!(await window.aprovarComSenha(o))) { btn.disabled = false; return; }
+        const _ap = await window.aprovarComSenha(o);
+        if (!_ap) { btn.disabled = false; return; }
+        if (typeof _ap === 'object') _extraAprov = _ap;
       }
 
       // ── DIFERENÇA DE VALOR AO EDITAR (item a mais / alteração) ──
@@ -3749,6 +3753,7 @@ export async function showEditOrderModal(orderId){
         ...(montadorPayload || {}),
         // Saldo devedor da diferença de valor (item a mais num pedido já pago)
         ...(saldoDevedorPayload || {}),
+        ..._extraAprov,
         // Marca que esta alteração veio do MODAL DE EDIÇÃO (conteúdo do
         // pedido), para o backend disparar o aviso à expedição do dia.
         // Não é persistido — o backend lê e remove.
@@ -3866,7 +3871,7 @@ window.registrarSinalPedido = (orderId) => {
     <div id="sn-resumo" style="font-size:12px;background:#F0FDF4;border-radius:8px;padding:8px 10px;margin:6px 0 12px;"></div>
     <div style="display:flex;gap:8px;justify-content:flex-end;">
       <button type="button" class="btn btn-ghost" id="sn-cancel">Cancelar</button>
-      <button type="button" class="btn" style="background:#059669;color:#fff;" id="sn-ok">Confirmar com senha</button>
+      <button type="button" class="btn" style="background:#059669;color:#fff;" id="sn-ok">${ehGerencia() ? 'Confirmar com senha' : 'Confirmar'}</button>
     </div>
   </div>`;
   document.body.appendChild(ov);
@@ -3894,11 +3899,17 @@ window.registrarSinalPedido = (orderId) => {
     if (!(v > 0 && v < total)) return toast('Valor do sinal inválido', true);
     if (!metodo) return toast('Escolha a forma do sinal', true);
     // Senha SEMPRE (não usa a isenção do Balcão do aprovarComSenha).
-    const ok = await window.pedirSenhaOperacao({ titulo: '💳 Registrar sinal', subtitulo: `Confirme a senha para aprovar o sinal de ${$c(v)}`, corHeader: '#059669' });
+    // Atendente: Pix/Cartão com comprovante no lugar da senha (Marcia 17/dez).
+    let _extraSinal = {}, ok;
+    if (!ehGerencia() && metodo !== 'Dinheiro') {
+      const fr = await import('../services/formaRecebimento.js');
+      ok = await fr.aprovarComComprovante(o, { titulo: '💳 Registrar sinal', valor: v, tipo: 'sinal' });
+      if (ok) _extraSinal = ok;
+    } else ok = await window.pedirSenhaOperacao({ titulo: '💳 Registrar sinal', subtitulo: `Confirme a senha para aprovar o sinal de ${$c(v)}`, corHeader: '#059669' });
     if (!ok) return;
     const falta = Math.round((total - v) * 100) / 100;
     const sinalManual = { valor: v, metodo, data: new Date().toISOString(), colabNome: S.user?.name || S.user?.nome || '', colabEmail: S.user?.email || '', unidade: S.user?.unit || S.user?.unidade || '' };
-    const patch = { paymentStatus: 'Aprovado', pickupParcialPago: v, pickupParcialPendente: falta, pickupParcialMethod: metodo, sinalManual };
+    const patch = { paymentStatus: 'Aprovado', pickupParcialPago: v, pickupParcialPendente: falta, pickupParcialMethod: metodo, sinalManual, ..._extraSinal };
     try {
       const updated = await PUT('/orders/' + orderId, patch);
       const i = (S.orders || []).findIndex(x => String(x._id) === String(orderId));

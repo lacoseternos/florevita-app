@@ -607,7 +607,7 @@ function showPayPendingModal(orderId, amount){
       const len = amtInp.value.length;
       try { amtInp.setSelectionRange(len, len); } catch(_){}
     }
-      document.getElementById('pp-confirm')?.addEventListener('click', async ()=>{
+      const _registrarPg = async ()=>{
         const finalMet = st.metodo;
         const finalPago = parseFloat(st.pagoStr) || 0;
         const finalTroco = (finalMet==='Dinheiro') ? Math.max(0, finalPago - valorDevido) : 0;
@@ -694,6 +694,15 @@ function showPayPendingModal(orderId, amount){
         } catch(err){
           toast('Erro ao registrar: '+(err.message||err), true);
         }
+      };
+      // Um clique só: enquanto a foto sobe, o botão fica travado (antes dobrava o comprovante).
+      let _registrando = false;
+      document.getElementById('pp-confirm')?.addEventListener('click', async (ev)=>{
+        if (_registrando) return;
+        const b = ev.currentTarget, txt = b.innerHTML;
+        _registrando = true; b.disabled = true; b.innerHTML = '⏳ Registrando…';
+        try { await _registrarPg(); }
+        finally { _registrando = false; if (b.isConnected) { b.disabled = false; b.innerHTML = txt; } }
       });
   }, 30);
 }
@@ -1321,13 +1330,15 @@ function bindPageActions(){
         // Aprovacao manual de pagamento: exige senha (operacao sensivel)
         const _ordPg = S.orders.find(o=>o._id===id);
         const _antigoPg = _ordPg?.paymentStatus;
+        let _formaPg = null;
         if (['Aprovado','Pago','Pago na Entrega','Recebido'].includes(val) && val !== _antigoPg) {
-          if (!(await window.aprovarComSenha(_ordPg))) { sel.value = _antigoPg || ''; render(); return; }
+          const _ap = await window.aprovarComSenha(_ordPg);
+          if (!_ap) { sel.value = _antigoPg || ''; render(); return; }
+          if (typeof _ap === 'object') _formaPg = _ap; // atendente: já veio com a forma e o comprovante
         }
         // Aprovação manual: por onde o pagamento entrou? (Marcia 10/dez)
-        let _formaPg = null;
         { const fr = await import('./services/formaRecebimento.js');
-          if (fr.ehAprovacaoManual(_antigoPg, val)) {
+          if (!_formaPg && fr.ehAprovacaoManual(_antigoPg, val)) {
             _formaPg = await fr.perguntarFormaRecebimento(_ordPg);
             if (!_formaPg) { sel.value = _antigoPg || ''; render(); return; }
           } }
@@ -3728,13 +3739,15 @@ function bindPageActions(){
           return;
         }
         // Aprovacao manual de pagamento: exige senha (operacao sensivel)
+        let _forma = null;
         if (['Aprovado','Pago','Pago na Entrega','Recebido'].includes(novo)) {
-          if (!(await window.aprovarComSenha(order))) { sel.value = antigo; return; }
+          const _ap = await window.aprovarComSenha(order);
+          if (!_ap) { sel.value = antigo; return; }
+          if (typeof _ap === 'object') _forma = _ap; // atendente: já veio com a forma e o comprovante
         }
         // Aprovação manual: por onde o pagamento entrou? (Marcia 10/dez)
-        let _forma = null;
         { const fr = await import('./services/formaRecebimento.js');
-          if (fr.ehAprovacaoManual(antigo, novo)) {
+          if (!_forma && fr.ehAprovacaoManual(antigo, novo)) {
             _forma = await fr.perguntarFormaRecebimento(order);
             if (!_forma) { sel.value = antigo; return; }
           } }
@@ -4770,7 +4783,7 @@ function bindPageActions(){
         toast('❌ Erro ao buscar do servidor: ' + (e?.message||e), true);
       }
     });
-    document.querySelectorAll('[data-mark-paid]').forEach(b=>{b.onclick=async()=>{const _oMP=S.orders.find(o=>o._id===b.dataset.markPaid);if(!(await window.aprovarComSenha(_oMP)))return;try{await PUT('/orders/'+b.dataset.markPaid,{paymentStatus:'Pago'});S.orders=S.orders.map(o=>o._id===b.dataset.markPaid?{...o,paymentStatus:'Pago'}:o);render();toast('✅ Pagamento confirmado!');}catch(e){toast('Erro: '+(e.message||''),true);}}});
+    document.querySelectorAll('[data-mark-paid]').forEach(b=>{b.onclick=async()=>{const _oMP=S.orders.find(o=>o._id===b.dataset.markPaid);const _apMP=await window.aprovarComSenha(_oMP);if(!_apMP)return;try{await PUT('/orders/'+b.dataset.markPaid,{paymentStatus:'Pago',...(typeof _apMP==='object'?_apMP:{})});S.orders=S.orders.map(o=>o._id===b.dataset.markPaid?{...o,paymentStatus:'Pago'}:o);render();toast('✅ Pagamento confirmado!');}catch(e){toast('Erro: '+(e.message||''),true);}}});
     document.querySelectorAll('[data-pay-bill]').forEach(b=>{b.onclick=()=>{
       // Abre modal de pagamento (metodo + caixa se Dinheiro)
       import('./pages/financeiro.js').then(m => m.showPagarContaModal && m.showPagarContaModal(b.dataset.payBill));
@@ -6010,9 +6023,14 @@ window.canalIsentoSenha = (o) => {
   return false;
 };
 // Porta única de aprovação manual de pagamento. Retorna true se pode prosseguir.
-// Canais isentos passam direto; os demais precisam da senha configurada.
+// Canais isentos passam direto. Gerência: senha. Atendente: forma + comprovante
+// (devolve os campos para gravar no pedido) — Marcia 17/dez.
 window.aprovarComSenha = async (o, opts = {}) => {
   if (window.canalIsentoSenha(o)) return true;
+  if (!ehGerencia()) {
+    const fr = await import('./services/formaRecebimento.js');
+    return (await fr.aprovarComComprovante(o || {}, opts)) || false;
+  }
   const r = await window.pedirSenhaOperacao({
     titulo: opts.titulo || '✅ Aprovar pagamento',
     subtitulo: opts.subtitulo || 'Confirme a senha para aprovar manualmente',
