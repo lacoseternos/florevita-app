@@ -1,4 +1,5 @@
 import { previsaoEntregaSite, previsaoRetirada, ehRetirada } from '../utils/previsaoEntrega.js';
+import { valorFalta } from '../utils/valorFalta.js';
 import { S, API } from '../state.js';
 import { $c } from '../utils/formatters.js';
 import { GET, PUT } from '../services/api.js';
@@ -751,7 +752,13 @@ function _printComandaInternal(orderId, opts){
     ? `<div style="background:#D1FAE5;border:2px solid #059669;border-radius:6px;padding:6px 10px;text-align:center;font-size:14px;font-weight:900;color:#065F46;margin-top:4px;">
         \uD83D\uDCB0 TROCO P/ R$ ${parseFloat(o.trocoPara).toFixed(2).replace('.',',')} \u2014 LEVAR R$ ${(parseFloat(o.trocoPara) - (o.total||0)).toFixed(2).replace('.',',')}
        </div>` : '';
-  const cobrancaBlock = o.payment==='Pagar na Entrega'
+  // ── QUANTO FALTA PAGAR (entrega e retirada) — Marcia 17/dez ──
+  // Antes a comanda sumia com a cobrança quando o pedido estava "Aprovado" por
+  // um pagamento PARCIAL, e na entrega nem olhava o saldo.
+  const _falta = valorFalta(o);
+  const _brl = (v) => 'R$ ' + Number(v || 0).toFixed(2).replace('.', ',');
+  const _faltaParcial = _falta.valor > 0 && _falta.valor < Number(o.total || 0) - 0.009;
+  const cobrancaBlock = o.payment==='Pagar na Entrega' && !_faltaParcial
     ? `<div style="margin-bottom:6px;">
          <div style="background:#FFF8E1;border:2px solid #B7860F;border-radius:6px;padding:8px 10px;text-align:center;font-size:16px;font-weight:900;color:#8B6914;">
            \u{1F4B0} COBRAR NA ENTREGA: R$ ${_totalFmt}
@@ -759,42 +766,19 @@ function _printComandaInternal(orderId, opts){
          ${_detalheEntrega}
        </div>` : '';
 
-  // ── COBRANCA NA RETIRADA ──────────────────────────────────
-  // Pedidos do tipo Retirada: pickupPayMode pode ser
-  //  - 'pago'             → ja pagou tudo agora (so confirma)
-  //  - 'total_retirada'   → cobra TOTAL ao retirar
-  //  - 'parcial'          → cobra a diferenca ao retirar
   let pickupBlock = '';
-  // Marcia (02/jun/2026): se ja foi pago (paymentStatus aprovado),
-  // nao imprime mais 'COBRAR NA RETIRADA' — evita atendente cobrar 2x.
-  const _isPgPagoImp = new Set(['Aprovado','Pago','aprovado','pago','Recebido','Pago na Entrega']);
-  const _jaPagouImp = _isPgPagoImp.has(String(o.paymentStatus||''));
-  if (o.type === 'Retirada' && o.pickupPayMode && !_jaPagouImp) {
-    if (o.pickupPayMode === 'total_retirada') {
-      pickupBlock = `<div style="margin-bottom:6px;">
-        <div style="background:#FEF3C7;border:2px solid #B45309;border-radius:6px;padding:8px 10px;text-align:center;font-size:16px;font-weight:900;color:#7C2D12;">
-          🏪 COBRAR NA RETIRADA: R$ ${_totalFmt}
-        </div>
+  if (_falta.valor > 0 && !cobrancaBlock) {
+    const _onde = ehRetirada(o) ? '🏪 COBRAR NA RETIRADA' : '🛵 COBRAR NA ENTREGA';
+    const _tit = _falta.label === 'REENTREGA' ? '🔄 FALTA PAGAR A REENTREGA' : _onde;
+    const _pago = Number(o.pickupParcialPago) > 0 ? Number(o.pickupParcialPago) : (_faltaParcial ? Number(o.total || 0) - _falta.valor : 0);
+    const _metPago = String(o.pickupParcialMethod || o.sinalManual?.metodo || '').toUpperCase();
+    // Pagamento dividido: mostra a forma combinada para a parte que falta.
+    const _sp = (Array.isArray(o.paymentSplits) ? o.paymentSplits : []).filter(s => Math.abs(Number(s.amount) - _falta.valor) < 0.01);
+    const _forma = String(_sp.length === 1 ? _sp[0].method : (o.payment === 'Pagar na Entrega' ? o.paymentOnDelivery : '') || '').toUpperCase();
+    pickupBlock = `<div style="margin-bottom:6px;background:#FEE2E2;border:2.5px solid #DC2626;border-radius:6px;padding:7px 10px;text-align:center;">
+        <div style="font-size:17px;font-weight:900;color:#7F1D1D;">${_tit}: ${_brl(_falta.valor)}${_forma ? ' — ' + _forma : ''}</div>
+        ${_faltaParcial ? `<div style="font-size:11px;font-weight:700;color:#7F1D1D;margin-top:2px;">TOTAL ${_brl(o.total)} · ✅ JÁ PAGO ${_brl(_pago)}${_metPago ? ' VIA ' + _metPago : ''}</div>` : ''}
       </div>`;
-    } else if (o.pickupPayMode === 'parcial') {
-      const pago = Number(o.pickupParcialPago||0);
-      const pendente = Number(o.pickupParcialPendente||0);
-      const metodo = String(o.pickupParcialMethod||'').toUpperCase();
-      pickupBlock = `<div style="margin-bottom:6px;">
-        <div style="background:#FEF3C7;border:2px solid #B45309;border-radius:6px;padding:8px 10px;text-align:center;">
-          <div style="font-size:13px;font-weight:900;color:#7C2D12;">💳 PAGAMENTO PARCIAL</div>
-          <div style="font-size:11px;color:#7C2D12;margin-top:3px;">Total: R$ ${_totalFmt}</div>
-        </div>
-        <div style="background:#DCFCE7;border-left:5px solid #15803D;padding:6px 10px;margin-top:5px;border-radius:0 6px 6px 0;">
-          <div style="font-size:12px;font-weight:900;color:#14532D;">✅ JÁ PAGO: R$ ${pago.toFixed(2).replace('.',',')}${metodo?' via '+metodo:''}</div>
-        </div>
-        <div style="background:#FEE2E2;border-left:5px solid #DC2626;padding:6px 10px;margin-top:5px;border-radius:0 6px 6px 0;">
-          <div style="font-size:13px;font-weight:900;color:#7F1D1D;">🏪 COBRAR NA RETIRADA: R$ ${pendente.toFixed(2).replace('.',',')}</div>
-        </div>
-      </div>`;
-    }
-    // Caso 'pago': SILENCIO. Pedido ja deu baixa como Aprovado.
-    // Nao precisa exibir nada extra na comanda — ninguem precisa cobrar.
   }
 
   // ═══════════════════════════════════════════════════════════

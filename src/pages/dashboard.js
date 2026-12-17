@@ -1,4 +1,5 @@
 import { previsaoEntregaSite, previsaoRetirada } from '../utils/previsaoEntrega.js';
+import { valorFalta } from '../utils/valorFalta.js';
 import { S } from '../state.js';
 import { $c, $d, sc, ini, esc, PAY_STATUS_COLORS, PAY_STATUS_OPTIONS, paymentStatusBadge, normalizePaymentStatus } from '../utils/formatters.js';
 import { toast, searchOrders } from '../utils/helpers.js';
@@ -427,70 +428,8 @@ export function renderDashboard(){
         const pickupSlug = normalizeUnidade(pickupRaw);
         const pickupLabel = pickupSlug ? labelUnidade(pickupSlug) : (pickupRaw || '—');
         const pickupUC = String(pickupLabel||'—').toUpperCase();
-        // Marcia (02/jun/2026 v3 - 09/jun/2026): valor pendente DETECTADO
-        // por 3 caminhos pra ser ROBUSTO. Antes dependia so de
-        // pickupPayMode, que podia estar undefined em pedidos antigos
-        // ou editados — badge sumia e Marcia perdia o controle do que
-        // o cliente ainda devia. CRITICO pra loja.
-        //
-        // Regras (qualquer uma dispara o badge):
-        //   1) pickupPayMode = 'total_retirada' e nao pago
-        //   2) pickupPayMode = 'parcial' e pickupParcialPendente > 0
-        //   3) paymentStatus em ['Ag. Pagamento na Retirada',
-        //      'Parcial — Falta na Retirada', 'Aguardando Pagamento']
-        //      com Retirada — fallback de seguranca
-        let valorPendente = 0;
-        let pendenteLabel = '';
-        const _isPgPago = new Set(['Aprovado','Pago','aprovado','pago','Recebido','Pago na Entrega']);
-        const _jaPago = _isPgPago.has(String(o.paymentStatus||''));
-        const _parcialPago = Number(o.pickupParcialPago||0);
-        const _psStr = String(o.paymentStatus||'');
-        const _statusFalta = ['Ag. Pagamento na Retirada','Parcial — Falta na Retirada','Aguardando Pagamento'];
-        // Marcia (11/jun/2026): BUG FIX — pedidos com pickupPayMode='parcial'
-        // (50/50) e cliente paga 50% online via MP ficam com paymentStatus=
-        // 'Aprovado' (o MP confirmou os 50%). MAS ainda faltam os outros 50%
-        // a receber na retirada. Antes o badge sumia (porque _jaPago=true
-        // saltava todo o bloco). Agora: SEMPRE checa pickupPayMode primeiro
-        // — se for parcial/total_retirada e tiver valor pendente, mostra
-        // badge independente do paymentStatus.
-        if (o.pickupPayMode === 'parcial') {
-          // Parcial: mostra badge se ainda ha valor pendente
-          const pend = Math.max(0,
-            Number(o.pickupParcialPendente || 0) ||
-            (Number(o.total || 0) - _parcialPago)
-          );
-          if (pend > 0) {
-            valorPendente = pend;
-            pendenteLabel = 'FALTA';
-          }
-        } else if (Number(o.pickupParcialPendente || 0) > 0) {
-          // Saldo devedor gravado direto (ex.: link de pagamento PARCIAL,
-          // que vale tanto pra entrega quanto pra retirada).
-          valorPendente = Number(o.pickupParcialPendente);
-          pendenteLabel = 'FALTA';
-        } else if (/reentrega|restante/i.test(_psStr) && !_jaPago) {
-          // Status novos (Marcia out/2026): "Ag. Pagamento Reentrega" / "Ag.
-          // Pagamento Restante" — mostram o badge (com link) em delivery E
-          // retirada. Usa o saldo gravado ou cai pro total menos o que já pagou.
-          valorPendente = Math.max(0, Number(o.pickupParcialPendente||0) || (Number(o.total||0) - _parcialPago));
-          pendenteLabel = /reentrega/i.test(_psStr) ? 'REENTREGA' : 'RESTANTE';
-        } else if (isRetirada && o.pickupPayMode === 'total_retirada' && !_jaPago) {
-          // Total na retirada: mostra badge se nao foi pago
-          valorPendente = Math.max(0, Number(o.total||0) - _parcialPago);
-          pendenteLabel = 'TOTAL';
-        } else if (isRetirada && !_jaPago && _statusFalta.includes(_psStr)) {
-          // Só RETIRADA cai neste fallback por status. Em delivery,
-          // "Aguardando Pagamento" é o estado normal de quem ainda vai
-          // pagar na entrega — marcar tudo como FALTA poluiria o painel.
-          // Fallback: pedido sem pickupPayMode mas com status indicando falta
-          if (_psStr.includes('Parcial')) {
-            valorPendente = Math.max(0, Number(o.pickupParcialPendente||0) || (Number(o.total||0) - _parcialPago));
-            pendenteLabel = 'FALTA';
-          } else {
-            valorPendente = Math.max(0, Number(o.total||0) - _parcialPago);
-            pendenteLabel = _psStr.includes('Retirada') ? 'TOTAL' : 'FALTA';
-          }
-        }
+        // Quanto falta pagar: regra única em utils/valorFalta.js (a comanda usa a mesma).
+        const { valor: valorPendente, label: pendenteLabel } = valorFalta(o);
         const valorBlock = valorPendente > 0
           ? `<button type="button" data-pay-pending="${o._id}" data-pay-amount="${valorPendente}" title="Clique para registrar o pagamento (entra no caixa da unidade da colaboradora logada)" style="display:block;width:100%;background:#FEE2E2;border:1.5px solid #DC2626;border-radius:6px;padding:4px 8px;margin-top:4px;font-size:11px;font-weight:900;color:#7F1D1D;text-align:center;letter-spacing:.3px;cursor:pointer;transition:all .15s;animation:flashFalta 1.8s ease-in-out infinite;" onmouseover="this.style.background='#FECACA';this.style.transform='scale(1.02)'" onmouseout="this.style.background='#FEE2E2';this.style.transform='scale(1)'">💰 ${pendenteLabel}: ${$c(valorPendente)} 👆</button>`
           : '';
