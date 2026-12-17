@@ -1240,15 +1240,8 @@ export function renderPDV(){
     if(!allowedKeys.includes(PDV.type)) PDV.type = allowedKeys[0];
   }
   // Destinos permitidos por tipo (para Retirada/Balcão)
-  // Marcia 15/dez: retirada NÃO é no CD — só na loja (Novo Aleixo). A Retirada
-  // Uber continua podendo sair do CD (escolhe a loja no modo Uber).
-  let destinosRetirada = (opcoes.combinacoes || []).filter(c => c.tipo === 'retirada').map(c => c.destino)
-    .filter(d => normalizeUnidade(d) !== 'cdle');
-  if (!destinosRetirada.length) destinosRetirada = ['novo_aleixo'];
-  if (PDV.type === 'Retirada' && !PDV._quickUber) {
-    const pu = normalizeUnidade(PDV.pickupUnit);
-    if (!pu || pu === 'cdle' || !destinosRetirada.includes(pu)) PDV.pickupUnit = destinosRetirada.length === 1 ? destinosRetirada[0] : '';
-  }
+  // Marcia 17/dez: no PDV a retirada PODE ser no CD; o bloqueio vale só no site.
+  const destinosRetirada = (opcoes.combinacoes || []).filter(c => c.tipo === 'retirada').map(c => c.destino);
   const destinosBalcao   = (opcoes.combinacoes || []).filter(c => c.tipo === 'balcao').map(c => c.destino);
 
   const sub=PDV.cart.reduce((s,i)=>s+i.price*i.qty,0);
@@ -2702,11 +2695,6 @@ export async function _finalizePDV(opts = {}){
       _irAoCampo('#pdv-date');
       return;
     }
-  }
-  if (PDV.type === 'Retirada' && !PDV._quickUber && normalizeUnidade(PDV.pickupUnit) === 'cdle') {
-    toast('\u274C Retirada só na Loja Novo Aleixo — o CD não faz retirada', true);
-    _irAoCampo('#pdv-pickup-unit');
-    return;
   }
   if(PDV.type==='Retirada'&&!PDV.pickupUnit){
     toast('\u274C Selecione a loja de retirada', true);
