@@ -1,5 +1,5 @@
 // ── PEDIDOS DE CORREÇÃO DO PONTO (Marcia 09/dez/2026) ─────────────────────────
-// A colaboradora pede a correção de uma batida (dias anteriores, até 3 dias,
+// A colaboradora pede a correção de uma batida (hoje e até 3 dias atrás,
 // motivo obrigatório). Admin ou gerente aprova/recusa (recusa com motivo).
 // Gerente não decide o próprio pedido. O horário original nunca some: aparece
 // riscado ao lado do corrigido, com o histórico no servidor.
@@ -30,7 +30,7 @@ function diaMenos(n) {
   return d.toISOString().slice(0, 10);
 }
 export function podePedirCorrecao(date) {
-  return !!date && date < manausDateStr() && date >= diaMenos(PRAZO_DIAS);
+  return !!date && date <= manausDateStr() && date >= diaMenos(PRAZO_DIAS);
 }
 
 function _papel() {
@@ -106,7 +106,7 @@ export function htmlMinhasCorrecoes() {
     <span>✏️ Correções do meu ponto</span>
     <button class="btn" data-pc="pedir" style="padding:8px 14px;background:var(--leaf);color:#fff;font-weight:700;">✏️ Pedir correção</button>
   </div>
-  <div style="font-size:12px;color:var(--muted);margin:-4px 0 10px;">Esqueceu de bater ou bateu errado? Peça a correção em até ${PRAZO_DIAS} dias. A gerência aprova.</div>
+  <div style="font-size:12px;color:var(--muted);margin:-4px 0 10px;">Esqueceu de bater ou bateu errado? Peça a correção de hoje ou de até ${PRAZO_DIAS} dias atrás. A gerência aprova.</div>
   ${!minhas.length ? `<div style="font-size:13px;color:var(--muted);padding:6px 0;">Nenhum pedido nos últimos 30 dias.</div>` : `
   <div style="display:flex;flex-direction:column;gap:8px;">
     ${minhas.map(c => `
@@ -221,7 +221,7 @@ function _fecharModal() {
 }
 
 export function abrirPedidoCorrecao(date = '', campo = '') {
-  const dias = [1, 2, 3].map(diaMenos);
+  const dias = [0, 1, 2, 3].map(diaMenos);
   if (!dias.includes(date)) date = dias[0];
   if (!campo) campo = 'chegada';
   const lab = 'font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.5px;';
@@ -233,7 +233,7 @@ export function abrirPedidoCorrecao(date = '', campo = '') {
     <div style="padding:16px;display:flex;flex-direction:column;gap:10px;">
       <div><label style="${lab}">1. Qual dia? Toque nele</label>
         <input type="hidden" id="pc-date" value="${date}"/>
-        <div id="pc-dias" style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:6px;"></div></div>
+        <div id="pc-dias" style="display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:6px;"></div></div>
       <div><label style="${lab}">2. Qual batida você quer corrigir? Toque nela</label>
         <input type="hidden" id="pc-campo" value="${campo}"/>
         <div id="pc-tiles" style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:6px;"></div></div>
@@ -253,7 +253,10 @@ export function abrirPedidoCorrecao(date = '', campo = '') {
         <button class="btn" data-pc="enviar" style="padding:10px 18px;background:var(--leaf);color:#fff;font-weight:700;">Enviar pedido</button>
       </div>
     </div>`);
-  setTimeout(_mostrarAtual, 50);
+  // Espera a janela existir (em PC lento ela demora) antes de pôr os cartões.
+  let _t = 0;
+  const _por = () => { if (document.getElementById('pc-atual')) { _mostrarAtual(); if (document.querySelector('#pc-dias button')) return; } if (_t++ < 60) setTimeout(_por, 80); };
+  setTimeout(_por, 30);
 }
 function _mostrarAtual() {
   const el = document.getElementById('pc-atual');
@@ -264,11 +267,11 @@ function _mostrarAtual() {
   // Cartões dos dias (Marcia 15/dez: elas erravam a data no menu).
   const dEl = document.getElementById('pc-dias');
   if (dEl) {
-    const NOMES = ['Ontem', 'Anteontem', 'Há 3 dias'];
-    dEl.innerHTML = [1, 2, 3].map(diaMenos).map((dd, i) => {
+    const NOMES = ['Hoje', 'Ontem', 'Anteontem', 'Há 3 dias'];
+    dEl.innerHTML = [0, 1, 2, 3].map(diaMenos).map((dd, i) => {
       const sel = dd === d;
       const dt = new Date(dd + 'T12:00');
-      const sem = dt.toLocaleDateString('pt-BR', { weekday: 'long' });
+      const sem = dt.toLocaleDateString('pt-BR', { weekday: 'long' }).replace('-feira', '');
       const num = dt.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' });
       const bat = CAMPOS_PONTO.filter(x => _horaRegistrada(dd, x.k)).length;
       return `<button type="button" data-pc="data" data-date="${dd}" style="text-align:center;padding:8px 4px;border-radius:var(--r);cursor:pointer;
@@ -358,6 +361,7 @@ async function _acao(btn) {
         motivoTexto: (document.getElementById('pc-texto')?.value || '').trim(),
       };
       if (!body.horaPedida) return toast('❌ Informe o horário certo', true);
+      if (body.date === manausDateStr() && body.horaPedida > new Date(Date.now() - 4 * 3600e3).toISOString().slice(11, 16)) return toast('❌ Esse horário ainda não chegou', true);
       if (!body.motivoTipo) return toast('❌ Escolha o motivo', true);
       if (body.motivoTexto.length < 5) return toast('❌ Explique o que aconteceu', true);
       await POST('/ponto/correcoes', body);
