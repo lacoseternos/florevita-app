@@ -2002,7 +2002,7 @@ async function _buscarCelebracoes(){
     _mostrarProximaCelebracao();
   } catch (_) { /* tenta de novo no próximo ciclo */ }
 }
-const _NIVEL_TV = { facil: ['🟢', 'Fácil'], media: ['🟡', 'Média'], dificil: ['🔴', 'Difícil'], epica: ['🟣', 'ÉPICA'], ciclo: ['🔁', 'Da semana'] };
+const _NIVEL_TV = { facil: ['🟢', 'Fácil'], media: ['🟡', 'Média'], dificil: ['🔴', 'Difícil'], epica: ['🟣', 'ÉPICA'], ciclo: ['🔁', 'Da semana'], extra: ['🌟', 'Estrela extra'] };
 function _mostrarProximaCelebracao(){
   if (_celebMostrando || !_celebFila.length) return;
   const e = _celebFila.shift();
@@ -2013,7 +2013,7 @@ function _mostrarProximaCelebracao(){
   const esc = (s) => String(s || '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   el.innerHTML = `
     <div style="font-size:9vh;line-height:1;animation:mcPop .6s ease-out;">${esc(e.icon || '⭐')}</div>
-    <div style="font-size:4.6vh;font-weight:900;color:#fff;text-shadow:0 .4vh 1.2vh rgba(0,0,0,.35);margin-top:1.5vh;">⭐ ${esc(e.nome)} cumpriu uma missão!</div>
+    <div style="font-size:4.6vh;font-weight:900;color:#fff;text-shadow:0 .4vh 1.2vh rgba(0,0,0,.35);margin-top:1.5vh;">⭐ ${esc(e.nome)} ${e.extra ? (Number(e.estrelas) > 1 ? 'ganhou estrelas extras!' : 'ganhou uma estrela extra!') : 'cumpriu uma missão!'}</div>
     <div style="font-size:3vh;font-weight:700;color:#FEF3C7;margin-top:1vh;max-width:80vw;">${esc(e.missao)}</div>
     <div style="display:inline-flex;gap:1.5vh;align-items:center;margin-top:2vh;background:rgba(255,255,255,.18);border-radius:999px;padding:1vh 3vh;font-size:2.6vh;font-weight:800;color:#fff;">
       <span>${nv[0]} ${nv[1]}</span><span>+${Number(e.estrelas) || 0} ⭐</span></div>`;
