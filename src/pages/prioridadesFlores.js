@@ -205,7 +205,7 @@ function configHtml() {
   }
   const sel = new Set((_d.montadoras || []).map(m => m.id));
   return `<div style="margin:0 18px 12px;background:#fff;border:1px solid #E2E8F0;border-radius:10px;padding:10px;">
-    <div style="font-size:12px;font-weight:800;margin-bottom:6px;">Quem da montagem pode fazer a lista. Responsável: Ana Paula de segunda a sexta e Ana Maria no sábado, às 8h:</div>
+    <div style="font-size:12px;font-weight:800;margin-bottom:6px;">Quem da montagem pode fazer a lista. Responsável: Ana Paula de segunda a sexta e Ana Maria no sábado, às 8h. O Igor recebe o aviso junto:</div>
     <div style="display:flex;gap:6px;flex-wrap:wrap;">${[..._colabs].sort((a, b) => String(a.name).localeCompare(String(b.name))).map(c => `
       <label style="font-size:12px;display:flex;align-items:center;gap:4px;border:1px solid #E2E8F0;border-radius:999px;padding:3px 9px;">
         <input type="checkbox" data-prio-mont value="${esc(c._id)}" ${sel.has(String(c._id)) ? 'checked' : ''}/> ${esc(c.name)}</label>`).join('')}</div>
@@ -346,13 +346,16 @@ window.prioSalvar = async () => {
   const r = _d?.registro || {};
   try {
     // temos/pouco saíram do formulário — mantém o que já estava gravado.
-    await PUT('/prioridades/' + _d.dia, { prioridades, temos: r.temos || '', pouco: r.pouco || '', acabou, obs });
+    await PUT('/prioridades/' + _d.dia, { prioridades, temos: r.temos || '', pouco: r.pouco || '', acabou, obs, base: r.updatedAt || '' });
     toast('🌸 Prioridades do dia salvas!');
     _modo = 'ver'; _auto = false;
     const box = document.getElementById('prio-modal-box');
     if (box) box.innerHTML = '<div style="padding:28px;text-align:center;color:var(--muted);">🌸 Atualizando…</div>';
     carregar(true);
-  } catch (e) { toast('❌ ' + (e.message || 'Erro ao salvar'), true); }
+  } catch (e) {
+    toast('❌ ' + (e.message || 'Erro ao salvar'), true);
+    if (e.status === 409) _at = 0; // ao abrir de novo, busca a lista salva
+  }
 };
 window.prioSalvarCfg = async () => {
   const montadoras = [...document.querySelectorAll('[data-prio-mont]:checked')].map(x => x.value);
