@@ -214,6 +214,10 @@ export function startRealtime() {
   _es.addEventListener('ponto-correcao:atualizado', () => {
     import('../pages/pontoCorrecoes.js').then(m => m.carregarCorrecoesPonto?.(true)).catch(() => {});
   });
+  // ── 👤 Correção de vendedora pedida/confirmada/decidida (Marcia 17/dez) ──
+  _es.addEventListener('vendedora-correcao:atualizado', () => {
+    import('./vendedoraCorrecao.js').then(m => m.carregarCorrecoesVendedora(true)).catch(() => {});
+  });
   _es.addEventListener('ponto:atualizado', () => {
     if (S.page === 'ponto') import('../pages/ponto.js').then(m => m.atualizarPontoSeVelho?.(0)).catch(() => {});
   });

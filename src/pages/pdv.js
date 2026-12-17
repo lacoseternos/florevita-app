@@ -2247,6 +2247,10 @@ export function renderPDV(){
   ${PDV.surcharge>0?`<div style="display:flex;justify-content:space-between;font-size:12px;color:#B45309;margin-bottom:4px"><span>\uD83D\uDD34 Acr\u00E9scimo</span><span>+${$c(PDV.surcharge)}</span></div>`:''}
   ${deliveryFee>0?`<div style="display:flex;justify-content:space-between;font-size:12px;color:var(--gold);margin-bottom:4px"><span>\uD83D\uDE9A Taxa entrega</span><span>+${$c(deliveryFee)}</span></div>`:''}
   <div style="display:flex;justify-content:space-between;font-size:16px;font-weight:700;color:var(--rose);margin-bottom:12px"><span>Total</span><span>${$c(total)}</span></div>
+  <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;background:#EFF6FF;border:1.5px solid #93C5FD;border-radius:10px;padding:9px 12px;margin-bottom:10px;">
+    <div style="font-size:13px;color:#1E3A8A;">👤 Venda de: <b id="pdv-venda-de" style="font-size:15px;">${esc(_vendaDe())}</b></div>
+    <button type="button" class="btn btn-ghost btn-sm" onclick="pdvTrocarVendedora()">Trocar</button>
+  </div>
   <button type="button" class="btn btn-primary" id="btn-fin" onclick="finalizePDV()" style="width:100%;justify-content:center;padding:11px;font-size:13px">\u2705 Finalizar \u2014 ${$c(total)}</button>
 
   <!-- RASCUNHO: agora é o botão flutuante 💾 no canto (Marcia 02/dez) -->
@@ -2529,6 +2533,14 @@ export async function finalizePDV(){
     }
   }
 }
+
+// 👤 De quem é a venda, em destaque antes de finalizar (Marcia 17/dez: lançavam
+// no próprio nome sem perceber, porque o PDV já vem com quem está logada).
+const _vendaDe = () => String(PDV.vendedorNome || S.user?.name || S.user?.nome || '—').replace(/\s*\(voc[eê]\)\s*$/i, '');
+window.pdvTrocarVendedora = () => _irAoCampo('#pdv-vendedor');
+document.addEventListener('change', (e) => {
+  if (e.target?.id === 'pdv-vendedor') setTimeout(() => { const el = document.getElementById('pdv-venda-de'); if (el) el.textContent = _vendaDe(); }, 0);
+});
 
 // Falta um dado: abre a ficha em que o campo está, rola até ele e destaca em
 // vermelho (Marcia 16/dez). Recebe seletores em ordem de preferência.

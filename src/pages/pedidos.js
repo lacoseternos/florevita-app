@@ -3,6 +3,7 @@ import { S, BAIRROS_MANAUS, DELIVERY_FEES } from '../state.js';
 import { $c, $d, sc, ini, esc, fmtOrderNum, normalizePaymentStatus, PAY_STATUS_OPTIONS } from '../utils/formatters.js';
 import { GET, PUT, PATCH, DELETE, POST } from '../services/api.js';
 import { ehGerencia } from '../services/comprovantes.js';
+import { blocoVendedora } from '../services/vendedoraCorrecao.js';
 import { toast, searchOrders, renderOrderSearchBar, casaLocalizador } from '../utils/helpers.js';
 import { can, findColab, getColabs } from '../services/auth.js';
 import { invalidateCache } from '../services/cache.js';
@@ -1870,6 +1871,9 @@ export function showOrderViewModal(orderId){
       <div style="font-size:11px;color:var(--muted)">${o.scheduledDate?$d(o.scheduledDate)+' · '+esc(horarioEntrega(o)):'Sem data'}</div>
     </div>
   </div>
+
+  <!-- Vendedora + pedido de correção (Marcia 17/dez) -->
+  ${blocoVendedora(o)}
 
   <!-- Itens -->
   <div style="margin-bottom:14px;">
