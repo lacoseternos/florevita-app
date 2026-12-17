@@ -91,6 +91,7 @@ export function renderComprovantesTopo() {
 // ── Lista pra gerência ─────────────────────────────────────────────
 const _esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const _dt = (d) => { try { return new Date(d).toLocaleString('pt-BR', { timeZone: 'America/Manaus', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }); } catch (_) { return ''; } };
+const _dtA = (d) => { try { return new Date(d).toLocaleString('pt-BR', { timeZone: 'America/Manaus', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }).replace(',', ' às'); } catch (_) { return ''; } };
 const _brl = (v) => (Number(v) || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 
 export async function abrirComprovantes() {
@@ -118,15 +119,35 @@ export async function abrirComprovantes() {
   el.querySelector('#fv-cp-sub').textContent = `${lista.length} comprovante(s) · ${pend} a conferir · as fotos somem sozinhas após ${dados?.diasGuarda || 30} dias`;
   const box = el.querySelector('#fv-cp-list');
   if (!lista.length) { box.innerHTML = '<div style="padding:20px;text-align:center;color:#94A3B8;">Nenhum comprovante ainda.</div>'; return; }
-  box.innerHTML = lista.map(c => `<div style="border:1px solid ${c.conferidoEm ? '#BBF7D0' : '#FDE68A'};background:${c.conferidoEm ? '#F0FDF4' : '#FFFBEB'};border-radius:10px;padding:10px 12px;margin-bottom:8px;">
-    <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:center;">
-      <div style="font-size:13px;"><b>#${_esc(String(c.orderNumber || '').replace(/^PED-?/i, ''))}</b> · ${_esc(c.clientName)} · <b>${_brl(c.valor)}</b> no ${_esc(c.metodo)}${c.detalhe ? ` (${_esc(c.detalhe)})` : ''} <span style="font-size:10px;font-weight:800;background:#E0F2FE;color:#075985;border-radius:999px;padding:2px 7px;">${_TIPO[c.tipo] || _TIPO.falta}</span>
-        <div style="font-size:11px;color:#64748B;">${_esc(c.colabNome)} em ${_dt(c.criadoEm)}${c.conferidoEm ? ` · ✅ conferido por ${_esc(c.conferidoPor)} em ${_dt(c.conferidoEm)}` : ''}</div></div>
+  // Cartão para conferir com a foto (Marcia 17/dez): cliente, valor esperado,
+  // quando o pedido foi feito e quando o comprovante chegou.
+  const campo = (t, v, cor = '#1E293B', g = 14) => `<div style="min-width:0;"><div style="font-size:10px;font-weight:800;color:#64748B;text-transform:uppercase;letter-spacing:.4px;">${t}</div><div style="font-size:${g}px;font-weight:800;color:${cor};overflow-wrap:anywhere;">${v}</div></div>`;
+  box.innerHTML = lista.map(c => {
+    const p = c.pedido || {}, ok = !!c.conferidoEm;
+    const total = Number(p.total) || 0, esperado = Number(c.valor) || total;
+    // Aprovação do pedido inteiro com o total diferente do que foi aprovado.
+    const mudou = c.tipo === 'aprovacao' && total > 0 && Math.abs(total - esperado) > 0.009;
+    const parcial = c.tipo !== 'aprovacao' && total > 0 && Math.abs(total - esperado) > 0.009;
+    return `<div style="border:1px solid ${ok ? '#BBF7D0' : '#FDE68A'};background:${ok ? '#F0FDF4' : '#FFFBEB'};border-radius:12px;padding:12px;margin-bottom:10px;">
+    <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px;">
+      <div style="font-size:15px;font-weight:900;">Pedido #${_esc(String(p.numero || c.orderNumber || '').replace(/^PED-?/i, ''))} <span style="font-size:10px;font-weight:800;background:#E0F2FE;color:#075985;border-radius:999px;padding:2px 8px;vertical-align:middle;">${_TIPO[c.tipo] || _TIPO.falta}</span>${p.canal ? ` <span style="font-size:11px;font-weight:600;color:#64748B;">${_esc(p.canal)}${p.tipo ? ' · ' + _esc(p.tipo) : ''}</span>` : ''}</div>
       <div style="display:flex;gap:6px;">
         <button type="button" class="btn btn-ghost btn-sm" data-cp-ver="${c._id}">🖼️ Ver foto</button>
-        <button type="button" class="btn btn-sm" style="background:${c.conferidoEm ? '#E2E8F0' : '#059669'};color:${c.conferidoEm ? '#334155' : '#fff'};" data-cp-conf="${c._id}" data-ok="${c.conferidoEm ? '0' : '1'}">${c.conferidoEm ? 'Desfazer' : '✅ Conferido'}</button>
+        <button type="button" class="btn btn-sm" style="background:${ok ? '#E2E8F0' : '#059669'};color:${ok ? '#334155' : '#fff'};" data-cp-conf="${c._id}" data-ok="${ok ? '0' : '1'}">${ok ? 'Desfazer' : '✅ Conferido'}</button>
       </div></div>
-    <div id="fv-cp-img-${c._id}"></div></div>`).join('');
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;">
+      ${campo('💰 Valor esperado', _brl(esperado), '#B45309', 18)}
+      ${campo('👤 Cliente', _esc(p.cliente || c.clientName || '—'))}
+      ${campo('🏦 Entrou por', _esc(c.metodo || '—') + (c.detalhe ? ` <span style="font-weight:500;">(${_esc(c.detalhe)})</span>` : ''))}
+      ${campo('🛒 Pedido feito em', p.criadoEm ? _dtA(p.criadoEm) : '—', '#1E293B', 13)}
+      ${campo('📎 Foto enviada em', _dtA(c.criadoEm), '#1E293B', 13)}
+      ${campo('🙋 Aprovado por', _esc(c.colabNome || '—'), '#1E293B', 13)}
+    </div>
+    ${parcial ? `<div style="font-size:12px;color:#475569;margin-top:8px;">Total do pedido: <b>${_brl(total)}</b>. Esse comprovante é só de uma parte.</div>` : ''}
+    ${mudou ? `<div style="font-size:12px;background:#FEE2E2;border:1px solid #FCA5A5;color:#991B1B;border-radius:8px;padding:6px 9px;margin-top:8px;">⚠️ O total do pedido agora é <b>${_brl(total)}</b>, diferente do valor aprovado. Confira.</div>` : ''}
+    ${ok ? `<div style="font-size:11.5px;color:#047857;margin-top:8px;">✅ Conferido por ${_esc(c.conferidoPor)} em ${_dt(c.conferidoEm)}</div>` : ''}
+    <div id="fv-cp-img-${c._id}"></div></div>`;
+  }).join('');
   box.querySelectorAll('[data-cp-ver]').forEach(b => b.onclick = async () => {
     const alvo = el.querySelector('#fv-cp-img-' + b.dataset.cpVer);
     if (alvo.innerHTML) { alvo.innerHTML = ''; return; }
