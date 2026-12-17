@@ -1,5 +1,6 @@
 // ── 🌸 PRIORIDADES DO DIA (Marcia 29/out/2026) ──────────────────────
-// A montagem (Aninha / Ana Paula, revezando e pulando a folga) preenche até 4
+// Marcia 17/dez: responsável fixa — Ana Paula seg–sex, Ana Maria sábado, às 8h.
+// A montagem preenche até 4
 // prioridades de venda, em ordem, as flores ESGOTADAS e observações.
 // Marcia 03/nov: tudo acontece num pop-up aberto pelo botão 🌸 da barra
 // superior (ao lado do sino) — quem preenche edita, as demais conferem. A
@@ -204,7 +205,7 @@ function configHtml() {
   }
   const sel = new Set((_d.montadoras || []).map(m => m.id));
   return `<div style="margin:0 18px 12px;background:#fff;border:1px solid #E2E8F0;border-radius:10px;padding:10px;">
-    <div style="font-size:12px;font-weight:800;margin-bottom:6px;">Quem da montagem faz a lista (revezam um dia cada, pulando a folga cadastrada nas Estrelas):</div>
+    <div style="font-size:12px;font-weight:800;margin-bottom:6px;">Quem da montagem pode fazer a lista. Responsável: Ana Paula de segunda a sexta e Ana Maria no sábado, às 8h:</div>
     <div style="display:flex;gap:6px;flex-wrap:wrap;">${[..._colabs].sort((a, b) => String(a.name).localeCompare(String(b.name))).map(c => `
       <label style="font-size:12px;display:flex;align-items:center;gap:4px;border:1px solid #E2E8F0;border-radius:999px;padding:3px 9px;">
         <input type="checkbox" data-prio-mont value="${esc(c._id)}" ${sel.has(String(c._id)) ? 'checked' : ''}/> ${esc(c.name)}</label>`).join('')}</div>
@@ -267,9 +268,9 @@ export function checarPopupPrioridades() {
     return;
   }
   if (!_d.podeEditar || _d.podeConfigurar || !_vazio(_d.registro)) return;
-  // Montagem: abre uns 7 min depois de bater o ponto de entrada (sem ponto, não abre).
-  const entrada = Date.parse(_d.minhaEntrada || 0) || 0;
-  if (!entrada || Date.now() - entrada < 7 * 60000) return;
+  // Só para a responsável do dia, a partir das 8h (Manaus) e já com o ponto batido.
+  if (_d.souResponsavel === false || !_d.minhaEntrada) return;
+  if (new Date(Date.now() - 4 * 3600e3).getUTCHours() < 8) return;
   let ate = 0; try { ate = Number(localStorage.getItem(_snoozeKey())) || 0; } catch (_) {}
   if (Date.now() < ate) return;
   abrirPrioridades('editar', true);

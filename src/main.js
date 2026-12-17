@@ -756,7 +756,7 @@ export function render(){
       import('./pages/prioridadesFlores.js').then(m => m.checarPopupPrioridades()).catch(() => {});
       // 🧾 Aviso de inventário pra quem é responsável.
       import('./pages/inventario.js').then(m => m.checarAvisoInventario()).catch(() => {});
-      // 📦 Contagem semanal de embalagens coreanas (quinta 17h30).
+      // 📦 Contagem semanal de embalagens coreanas (quinta 17h).
       import('./pages/coreanas.js').then(m => m.checarPopupCoreanas()).catch(() => {});
     }
 
