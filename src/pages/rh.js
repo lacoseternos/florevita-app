@@ -57,12 +57,11 @@ async function salvarExtras(lista) {
 }
 // 🤖 Quartas-feiras (Marcia 02/dez): hora extra paga AUTOMÁTICA, vinda do ponto.
 //   Jessica e Ana Paula: 2h fixas em toda quarta trabalhada.
-//   Michele e Natasha (quarta é folga delas): as horas que trabalharem na quarta.
+//   (Michele e Natasha tinham a quarta como folga até 19/dez — saíram da regra.)
 const _EXTRA_QUARTA = [
   { id: '69de926b76458b65d2f60204', nome: 'Jessica', fixo: 2 },
   { id: '69e988fb787b522b10cf95ab', nome: 'Ana Paula', fixo: 2 },
-  { id: '69ddd06874868a2965b4c555', nome: 'Michele', fixo: null },
-  { id: '69de768276458b65d2f5ba5d', nome: 'Natasha', fixo: null },
+  // Michele e Natasha saíram daqui em 19/dez: a folga delas agora é segunda, não quarta.
 ];
 function extrasAutomaticas(ini, fimS) {
   const pontos = _pontosCache || [];
@@ -94,7 +93,7 @@ function _diaPontoDe(colabKey, data) {
 }
 function _horasExcedente(e) {
   const g = _diaPontoDe(e.colabKey, e.data);
-  const jorn = Math.round((Number(e.jornada) || 8) * 60);
+  const jorn = Math.round((Number(e.jornada) || JORNADA_DIA_MIN / 60) * 60);
   if (!g || !g.entrada) return { horas: 0, aviso: 'sem ponto nesse dia' };
   if (!g.saida) return { horas: 0, aviso: e.data === _ymd(new Date()) ? 'calcula quando ela bater a saída' : '⚠️ ponto sem saída — corrija o ponto' };
   const trab = minutosTrabalhados(g);
@@ -120,20 +119,26 @@ export const limiteMensalH = (ym) => (String(ym) >= '2026-12' ? 210 : 200);
 // naquele dia da semana + 10 min — o habitual vem do próprio histórico).
 const _mm = (h) => { if (!h) return null; const [a, b] = String(h).split(':').map(Number); return (a || 0) * 60 + (b || 0); };
 const _hhmm = (m) => String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
-// 🗓️ Escala de ENTRADA de cada uma (Marcia 02/dez). Dia da semana: 0=dom … 6=sáb.
-//   Dia de suporte = 1h mais tarde: seg Fátima · ter Thayssa · qua Ana Paula ·
-//   qui Ana Maria · sex Natasha · sáb Jessica · dom Michele.
-//   Novo Aleixo abre 9h: sábado Ana Maria e segunda Thayssa entram às 9h.
-//   Sábado e domingo não têm intervalo (normal não ter registro).
+// 🗓️ ESCALA 5x2 (Marcia 19/dez/2026) — jornada de 8h24 por dia.
+//   06:00–15:20 Alcimar · 07:00–16:20 Thayssa e Sarah · 08:00–17:20 Ana Paula e Igor
+//   09:00–18:20 Fátima (Novo Aleixo) · 10:00–19:20 Natasha, Jessica, Michele e Ana Maria
+//   Sábado: quem trabalha entra às 08:00 (como vinha no ponto).
+//   Folgas (0=dom … 6=sáb): todas no domingo; Natasha e Michele segunda; Thayssa e
+//   Ana Maria quarta; Fátima sexta; as demais sábado (como vinha no ponto).
+//   datas: troca de turno combinada (ex.: Jessica no Novo Aleixo de 21 a 24/12, às 9h).
+export const JORNADA_DIA_MIN = 504; // 8h24
 const _ESCALA_ENTRADA = {
-  '69eb2a929dc221e5330014bc': { base: '07:00', 4: '08:00', 6: '09:00' }, // Ana Maria
-  '69e0919814df7512e64e6dd2': { base: '07:00', 1: '09:00', 2: '08:00' }, // Thayssa
-  '69de79ef76458b65d2f5bff7': { base: '09:00', 1: '10:00' },             // Fátima
-  '69e988fb787b522b10cf95ab': { base: '07:00', 3: '08:00' },             // Ana Paula
-  '69de768276458b65d2f5ba5d': { base: '07:00', 5: '08:00' },             // Natasha
-  '69de926b76458b65d2f60204': { base: '09:00', 6: '10:00' },             // Jessica
-  '69ddd06874868a2965b4c555': { base: '07:00', 0: '08:00' },             // Michele
-  '6ae21324d054306771c8f2e4': { base: '07:00' },                         // Sarah
+  '69f7cc4a8a469cf3d3ba6e53': { base: '06:00', folgas: [0, 6] },                      // Alcimar (Dona Mara)
+  '69e0919814df7512e64e6dd2': { base: '07:00', 6: '08:00', folgas: [0, 3] },          // Thayssa
+  '6ae21324d054306771c8f2e4': { base: '07:00', folgas: [0, 6] },                      // Sarah (Cristina)
+  '69e988fb787b522b10cf95ab': { base: '08:00', folgas: [0, 6] },                      // Ana Paula
+  '6afd9facb77154aad77c8edd': { base: '08:00', folgas: [0, 6] },                      // Igor
+  '69de79ef76458b65d2f5bff7': { base: '09:00', 6: '08:00', folgas: [0, 5] },          // Fátima
+  '69de768276458b65d2f5ba5d': { base: '10:00', 6: '08:00', folgas: [0, 1] },          // Natasha
+  '69de926b76458b65d2f60204': { base: '10:00', folgas: [0, 6],                        // Jessica
+    datas: { '2026-12-21': '09:00', '2026-12-22': '09:00', '2026-12-23': '09:00', '2026-12-24': '09:00' } },
+  '69ddd06874868a2965b4c555': { base: '10:00', 6: '08:00', folgas: [0, 1] },          // Michele
+  '69eb2a929dc221e5330014bc': { base: '10:00', 6: '08:00', folgas: [0, 3] },          // Ana Maria
 };
 function _escalaDe(colab) {
   const ids = [colab?._id, colab?.id, colab?.backendId].filter(Boolean).map(String);
@@ -141,6 +146,8 @@ function _escalaDe(colab) {
   if (!e) return null;
   const out = {};
   for (let w = 0; w < 7; w++) out[w] = _mm(e[w] || e.base);
+  out.folgas = e.folgas || [0];
+  out.datas = Object.fromEntries(Object.entries(e.datas || {}).map(([d, h]) => [d, _mm(h)]));
   return out;
 }
 function _entradaHabitual(diasTodos) {
@@ -178,8 +185,14 @@ export function problemasDoDia(g, habitual) {
     if (liq > 11 * 60) msgs.push(`jornada longa (${fmtHorasPonto(liq)})`);
     if (liq < 3 * 60) msgs.push(`jornada curta (${fmtHorasPonto(liq)})`);
   }
-  const hab = habitual ? habitual[new Date(g.data + 'T12:00:00').getDay()] : null;
-  if (c != null && hab != null && c - hab > 10) { msgs.push(`atraso ${c - hab} min (entrada ${_hhmm(hab)})`); campos.add('entrada'); }
+  const dow = new Date(g.data + 'T12:00:00').getDay();
+  const hab = habitual ? (habitual.datas?.[g.data] ?? habitual[dow]) : null;
+  if (c != null && habitual?.folgas?.includes(dow)) msgs.push('trabalhou no dia de folga — folga comprada ou troca?');
+  else if (c != null && hab != null && c - hab > 10) {
+    // Atraso de ~1h ou mais costuma ser troca de turno (ex.: foi pro Novo Aleixo às 9h).
+    msgs.push(c - hab >= 50 ? `entrada ${g.entrada}, turno das ${_hhmm(hab)} — troca de turno ou atraso?` : `atraso ${c - hab} min (entrada ${_hhmm(hab)})`); campos.add('entrada');
+  } else if (c != null && hab != null && hab - c >= 50 && dow !== 6) msgs.push(`entrou às ${g.entrada}, turno das ${_hhmm(hab)} — troca de turno?`);
+  if (c != null && s != null && s > c) { const liq = minutosTrabalhados(g); if (liq - JORNADA_DIA_MIN >= 30) msgs.push(`+${fmtHorasPonto(liq - JORNADA_DIA_MIN)} além da jornada (vai pro banco, salvo hora extra registrada)`); }
   return { msgs, campos };
 }
 
@@ -908,7 +921,7 @@ function renderRHExtras() {
   const lista = todasExtras(ini, fimS).filter(e => !S._rhColabId || e.colabKey === S._rhColabId);
   const folgas = folgasCompradas(ini, fimS).filter(e => !S._rhColabId || e.colabKey === S._rhColabId).sort((a, b) => a.data.localeCompare(b.data));
   const tipoRx = S._rhxTipo || 'fixo';
-  const campoRx = { fixo: ['Horas combinadas', 'Ex: 2', '0.25'], excedente: ['Jornada normal do dia (h)', '8', '0.25'], folga: ['Valor pago (R$, opcional)', 'Ex: 60', '0.01'] }[tipoRx];
+  const campoRx = { fixo: ['Horas combinadas', 'Ex: 2', '0.25'], excedente: ['Jornada normal (h) — 8,4 = 8h24', '8.4', '0.01'], folga: ['Valor pago (R$, opcional)', 'Ex: 60', '0.01'] }[tipoRx];
   const porColab = {};
   for (const e of lista) { (porColab[e.colabKey] = porColab[e.colabKey] || { nome: e.colabNome, itens: [], total: 0 }); porColab[e.colabKey].itens.push(e); porColab[e.colabKey].total += Number(e.horas) || 0; }
   const hoje = _ymd(new Date());
@@ -917,13 +930,13 @@ function renderRHExtras() {
   return `
 <div class="card" style="margin-bottom:14px;border:2px solid #DDD6FE;">
   <div class="card-title">⏰ Registrar hora extra paga ou folga comprada</div>
-  <div style="font-size:12px;color:var(--muted);margin-bottom:10px;">Só é paga a hora extra <b>registrada aqui</b> (a pedido da loja). Nos outros dias, o que passar do horário vai para o <b>banco de horas</b>. Jornada do mês: <b>200h até novembro</b> · <b>210h a partir de dezembro</b>.<br>🤖 <b>Automático às quartas:</b> Jessica e Ana Paula 2h fixas · Michele e Natasha as horas trabalhadas na quarta (vem do ponto).</div>
+  <div style="font-size:12px;color:var(--muted);margin-bottom:10px;">Só é paga a hora extra <b>registrada aqui</b> (a pedido da loja). Nos outros dias, o que passar do horário vai para o <b>banco de horas</b>. Jornada do mês: <b>200h até novembro</b> · <b>210h a partir de dezembro</b>.<br>🤖 <b>Automático às quartas:</b> Jessica e Ana Paula 2h fixas · jornada normal <b>8h24</b> por dia.</div>
   <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px;">${[['fixo', '⏱️ Horas combinadas', 'Ex.: ficou certo que ela faz 2h extras'], ['excedente', '📈 O que passar da jornada', 'Conta pelo ponto tudo o que ela trabalhar além da jornada nesse dia'], ['folga', '📅 Folga comprada', 'Trabalhou no dia de folga dela']].map(([k, l, t]) => `<button type="button" class="btn btn-sm ${tipoRx === k ? 'btn-primary' : 'btn-ghost'}" data-rhx-tipo="${k}" title="${t}">${l}</button>`).join('')}</div>
   <div style="display:grid;grid-template-columns:2fr 1fr 1fr 2fr auto;gap:8px;align-items:end;">
     <div class="fg" style="margin:0;"><label class="fl">Funcionária</label>
       <select class="fi" id="rhx-colab"><option value="">Escolha…</option>${colabs.map(c => `<option value="${escHtml(_colabKey(c))}" ${S._rhColabId === _colabKey(c) ? 'selected' : ''}>${escHtml(c.name||'')}</option>`).join('')}</select></div>
     <div class="fg" style="margin:0;"><label class="fl">Data</label><input type="date" class="fi" id="rhx-data" value="${hoje}"/></div>
-    <div class="fg" style="margin:0;"><label class="fl">${campoRx[0]}</label><input type="number" class="fi" id="rhx-horas" min="0" step="${campoRx[2]}" placeholder="${campoRx[1]}" ${tipoRx === 'excedente' ? 'value="8"' : ''}/></div>
+    <div class="fg" style="margin:0;"><label class="fl">${campoRx[0]}</label><input type="number" class="fi" id="rhx-horas" min="0" step="${campoRx[2]}" placeholder="${campoRx[1]}" ${tipoRx === 'excedente' ? 'value="8.4"' : ''}/></div>
     <div class="fg" style="margin:0;"><label class="fl">Motivo (opcional)</label><input type="text" class="fi" id="rhx-obs" maxlength="120" placeholder="Ex: fechamento de novembro"/></div>
     <button type="button" class="btn btn-primary" id="rhx-add">+ Registrar</button>
   </div>
@@ -1120,7 +1133,7 @@ export function bindRHEvents() {
     if (!ck) return toast('Escolha a funcionária', true);
     if (!/^\d{4}-\d{2}-\d{2}$/.test(data)) return toast('Escolha a data', true);
     if (tipo === 'fixo' && !(horas > 0 && horas <= 24)) return toast('Informe as horas combinadas (ex: 2 ou 1,5)', true);
-    if (tipo === 'excedente' && !(horas >= 1 && horas <= 12)) return toast('Informe a jornada normal do dia (ex: 8)', true);
+    if (tipo === 'excedente' && !(horas >= 1 && horas <= 12)) return toast('Informe a jornada normal do dia (ex: 8,4 = 8h24)', true);
     const c = getColabs().find(x => _colabKey(x) === ck);
     const ja = (S._rhExtras || []).find(e => e.colabKey === ck && e.data === data && tipoExtra(e) === tipo);
     if (ja && !confirm(`Já existe esse registro para ${c?.name || 'ela'} em ${fmtData(data)}. Registrar de novo?`)) return;
