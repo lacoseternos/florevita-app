@@ -1009,6 +1009,19 @@ async function carregarAPagar(forcar = false) {
   catch (e) { _aPagarErro = e.message || 'Erro'; }
   _aPagarCarregando = false; _render();
 }
+// Dia de pagar = sábado, dia seguinte ao fechamento (Marcia 19/dez).
+const _brDM = (d) => String(d || '').slice(8, 10) + '/' + String(d || '').slice(5, 7);
+function _quandoPagar(x) {
+  const h = hojeISO(), pe = x.pagarEm || '';
+  if (x.previa || (pe && h < pe)) return '<span class="hoje" style="background:#E0F2FE;color:#075985;">fecha hoje · pagar amanhã (sábado)</span>';
+  if (!pe || h === pe) return '<span class="hoje">💰 dia de pagar: hoje</span>';
+  return `<span class="hoje" style="background:#FEE2E2;color:#991B1B;">⚠️ era para pagar no sábado ${_brDM(pe)}</span>`;
+}
+async function _copiarTexto(t, btn) {
+  let ok = false;
+  try { await navigator.clipboard.writeText(t); ok = true; } catch { const a = document.createElement('textarea'); a.value = t; document.body.appendChild(a); a.select(); ok = document.execCommand('copy'); a.remove(); }
+  if (btn) { const o = btn.textContent; btn.textContent = ok ? '✅ Copiada' : '❌ Não copiou'; setTimeout(() => { btn.textContent = o; }, 1800); }
+}
 const _brDias = (l) => { const d = (l || []).map(x => x.slice(8, 10)); return d.length ? (d.length > 1 ? d.slice(0, -1).join(', ') + ' e ' + d[d.length - 1] : d[0]) + '/' + (l[0] || '').slice(5, 7) : ''; };
 const _curtoMis = (t) => String(t || '')
   .replace(/^Dia de estrela: empresa fica 17% acima da meta agressiva do dia/, 'Dia de estrela (a empresa bateu a estrela do dia)')
@@ -1025,16 +1038,18 @@ export function mensagemPagamento(x) {
 function tabAPagar() {
   if (!_aPagar && !_aPagarErro) { carregarAPagar(); return '<div class="card" style="text-align:center;padding:30px;color:var(--muted);">⏳ Vendo quem recebe… (uns segundos)</div>'; }
   if (_aPagarErro) return `<div class="card" style="color:var(--red);padding:20px;">⚠️ ${esc(_aPagarErro)} <button class="es-btn" onclick="esAPagarRecarregar()">Tentar de novo</button></div>`;
+  // Virou o dia: o servidor está refazendo a conta (leva 1 a 2 min). Busca de novo sozinho.
+  if (_aPagar.atualizando) { setTimeout(() => { if (_aPagar?.atualizando) { _aPagar = null; carregarAPagar(); } }, 20000); return '<div class="card" style="text-align:center;padding:30px;color:var(--muted);">⏳ Fechando a semana e calculando quem recebe… atualiza sozinho em instantes.</div>'; }
   const it = _aPagar.itens || [];
   const cab = `<div class="card" style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
     <div><div style="font-weight:900;font-size:15px;">💰 A pagar</div>
-      <div style="font-size:11.5px;color:var(--muted);">O ciclo de cada pessoa fecha na véspera da folga — é o dia de pagar. Entregadores: a cada 6 dias trabalhados.</div></div>
+      <div style="font-size:11.5px;color:var(--muted);">A semana vai de sábado a sexta e fecha na sexta, depois do expediente. Dia de pagar: sábado.</div></div>
     <div style="text-align:right;"><div style="font-size:22px;font-weight:900;color:#15803D;">${$c(_aPagar.total || 0)}</div>
       <button class="es-btn" onclick="esAPagarRecarregar()">🔄 Atualizar</button></div></div>`;
   if (!it.length) return cab + '<div class="card" style="text-align:center;padding:22px;color:var(--muted);font-size:13px;">🎉 Ninguém para pagar agora.</div>';
   return cab + it.map((x, i) => `<div class="es-pg">
     <div style="min-width:0;">
-      <div style="font-weight:900;font-size:14px;">${esc(x.nome)} ${x.fechaHoje ? '<span class="hoje">folga amanhã · pagar hoje, depois do expediente</span>' : ''}</div>
+      <div style="font-weight:900;font-size:14px;">${esc(x.nome)} ${_quandoPagar(x)}</div>
       ${x.previa ? `<div style="font-size:11.5px;color:#B45309;font-weight:700;margin:2px 0;">⏳ Prévia — o ciclo ainda está aberto; as estrelas podem subir até o fim do expediente.${x.proximaFaixa ? ` Faltam ${x.proximaFaixa.faltam}⭐ para ${$c(x.proximaFaixa.bonus)}.` : ''}</div>` : ''}
       <div style="font-size:11.5px;color:var(--muted);">${_data.setores?.[x.setor]?.icon || ''} Ciclo ${x.ciclo} de ${esc(x.mes || '')} · dias ${_brDias(x.diasTrab)} · ${x.estrelas}⭐</div>
       <div style="font-size:12px;margin-top:4px;">${x.pix ? `💠 Pix: <b id="es-pix-${i}">${esc(x.pix)}</b> <button class="es-btn" style="padding:2px 8px;" onclick="esCopiarPix(${i}, this)">Copiar Pix</button>` : '<span style="color:#B45309;">💠 Sem chave Pix — cadastre em Colaboradores</span>'}</div>
@@ -1047,11 +1062,12 @@ function tabAPagar() {
     </div></div>`).join('');
 }
 window.esAPagarRecarregar = () => { _aPagar = null; _aPagarErro = ''; carregarAPagar(true); _render(); };
-window.esCopiarMsg = async (i, btn) => {
-  const t = document.getElementById('es-msg-' + i)?.innerText || '';
-  let ok = false;
-  try { await navigator.clipboard.writeText(t); ok = true; } catch { const a = document.createElement('textarea'); a.value = t; document.body.appendChild(a); a.select(); ok = document.execCommand('copy'); a.remove(); }
-  if (btn) { const o = btn.textContent; btn.textContent = ok ? '✅ Copiada' : '❌ Não copiou'; setTimeout(() => { btn.textContent = o; }, 1800); }
+window.esCopiarMsg = (i, btn) => _copiarTexto(document.getElementById('es-msg-' + i)?.innerText || '', btn);
+// 📋 Mensagem de qualquer semana fechada, direto do histórico (Marcia 19/dez).
+window.esFinCopiarMsg = async (weekKey, colabId, btn) => {
+  const o = btn?.textContent; if (btn) btn.textContent = '⏳';
+  try { const x = await GET(`/campanha/financeiro/mensagem?weekKey=${weekKey}&colabId=${colabId}`, { timeoutMs: 120000 }); if (btn) btn.textContent = o; await _copiarTexto(mensagemPagamento(x), btn); }
+  catch (e) { if (btn) btn.textContent = o; toast('❌ ' + (e.message || 'Não consegui montar a mensagem'), true); }
 };
 window.esCopiarPix = async (i, btn) => {
   const t = _aPagar?.itens?.[i]?.pix || ''; if (!t) return;
@@ -1087,10 +1103,10 @@ export async function avisoPagamentoEstrelas(user) {
   el.style.cssText = 'position:fixed;inset:0;z-index:99990;background:rgba(15,23,42,.55);display:flex;align-items:center;justify-content:center;padding:14px;';
   el.innerHTML = `<div style="background:#fff;border-radius:18px;max-width:420px;width:100%;overflow:hidden;box-shadow:0 25px 60px rgba(0,0,0,.3);">
     <div style="background:linear-gradient(135deg,#FEF3C7,#FDE68A);padding:18px 20px;text-align:center;">
-      <div style="font-size:34px;">💰⭐</div><div style="font-weight:900;font-size:18px;color:#78350F;">Dia de pagar o bônus das Estrelas</div>
-      <div style="font-size:12px;color:#92400E;">O ciclo fecha na véspera da folga, depois do expediente. Valores com "prévia" ainda podem subir até o fim do dia — confira antes de pagar.</div></div>
+      <div style="font-size:34px;">💰⭐</div><div style="font-weight:900;font-size:18px;color:#78350F;">Bônus das Estrelas a pagar</div>
+      <div style="font-size:12px;color:#92400E;">A semana fecha na sexta, depois do expediente, e o pagamento é no sábado. Valores com "prévia" ainda podem subir até o fim do dia.</div></div>
     <div style="padding:14px 20px;">${it.map(x => `<div style="display:flex;justify-content:space-between;gap:8px;padding:6px 0 4px;font-size:13.5px;">
-      <span><b>${esc(x.nome)}</b> <span style="color:#64748B;font-size:11.5px;">${x.fechaHoje ? 'hoje, após o expediente' : 'pendente'}${x.previa ? ' · prévia' : ''}</span></span><b style="color:#15803D;">${$c(x.valor)}</b></div>
+      <span><b>${esc(x.nome)}</b> <span style="color:#64748B;font-size:11.5px;">${x.previa ? 'fecha hoje · pagar amanhã' : (!x.pagarEm || hojeISO() <= x.pagarEm) ? 'pagar hoje' : 'pendente desde ' + _brDM(x.pagarEm)}</span></span><b style="color:#15803D;">${$c(x.valor)}</b></div>
       <div style="font-size:12px;padding:0 0 6px;border-bottom:1px dashed #E2E8F0;margin-top:-4px;">${x.pix ? `💠 Pix: <b>${esc(x.pix)}</b> <button type="button" data-pix="${esc(x.pix)}" class="es-aviso-pix" style="border:1px solid #CBD5E1;background:#fff;border-radius:6px;padding:1px 8px;font-size:11px;cursor:pointer;">Copiar</button>` : '<span style="color:#B45309;">💠 Sem chave Pix — cadastre em Colaboradores</span>'}</div>`).join('')}
       <div style="display:flex;justify-content:space-between;font-weight:900;padding-top:8px;"><span>Total</span><span>${$c(d.total)}</span></div></div>
     <div style="display:flex;gap:8px;padding:0 20px 18px;">
@@ -1154,16 +1170,27 @@ function _finLinhaItem(x, mostrarNome) {
   const status = x.emAndamento ? '<span style="color:#475569;">⏳ em andamento</span>'
     : x.pago ? `<span style="color:#15803D;font-weight:800;">✅ pago ${$c(x.pagoValor)}</span><div style="font-size:10px;color:var(--muted);">${esc(x.pagamento?.por || '')} · ${x.pagamento?.em ? new Date(x.pagamento.em).toLocaleDateString('pt-BR') : ''}</div>${x.diferenca ? `<div style="font-size:10.5px;color:#B45309;font-weight:700;">⚠️ recalculado: ${$c(x.valor)} (${x.diferenca > 0 ? 'falta ' + $c(x.diferenca) : 'pago a mais ' + $c(-x.diferenca)})</div>` : ''}`
     : x.valor > 0 ? '<span style="color:#B91C1C;font-weight:800;">a pagar</span>' : '<span style="color:var(--muted);">sem bônus</span>';
-  const acao = x.emAndamento ? '' : x.pago
+  const copiar = !x.emAndamento && x.valor > 0 ? `<button class="es-btn" style="padding:2px 8px;" title="Copiar a mensagem dessa semana" onclick="esFinCopiarMsg('${x.weekKey}','${x.colabId}',this)">📋</button> ` : '';
+  const acao = copiar + (x.emAndamento ? '' : x.pago
     ? `<button class="es-btn" style="padding:2px 8px;" onclick="esFinPagar('${x.weekKey}','${x.colabId}',false)">↩ desfazer</button>`
-    : x.valor > 0 ? `<button class="es-btn g" style="padding:2px 8px;" onclick="esFinPagar('${x.weekKey}','${x.colabId}',true)">✅ Marcar pago</button>` : '';
+    : x.valor > 0 ? `<button class="es-btn g" style="padding:2px 8px;" onclick="esFinPagar('${x.weekKey}','${x.colabId}',true)">✅ Marcar pago</button>` : '');
   return `<div style="display:flex;gap:10px;align-items:center;padding:7px 0;border-top:1px dashed #E2E8F0;font-size:12px;flex-wrap:wrap;">
     <div style="flex:1;min-width:150px;">${mostrarNome ? `<b>${esc(x.nome)}</b> ` : ''}<span style="color:var(--muted);">ciclo ${_cicloTxt(x.inicio, x.fim)}</span>
       <div style="font-size:11px;color:var(--muted);">${x.estrelas}⭐${x.faixa ? ` · faixa ${x.faixa}⭐ ${$c(x.bonusFaixa)}` : ' · sem faixa'}${x.bonusRelampago ? ` · ⚡ ${$c(x.bonusRelampago)}` : ''}</div></div>
     <div style="font-weight:900;min-width:80px;text-align:right;">${$c(x.valor)}</div>
     <div style="min-width:120px;text-align:right;">${status}</div>
-    <div style="min-width:96px;text-align:right;">${acao}</div>
+    <div style="min-width:130px;text-align:right;">${acao}</div>
   </div>`;
+}
+// Sem nada a pagar: diz o que houve na última semana fechada (Marcia 19/dez: a
+// Natasha aparecia "✅ em dia" sem ter recebido — ela não bateu a faixa).
+function _situacaoUltima(linhas) {
+  const u = linhas.filter(x => x.fechado).sort((a, b) => String(b.fim).localeCompare(String(a.fim)))[0];
+  if (u && !u.pago && !(u.valor > 0)) {
+    const f = (_fin?.faixas || [])[0];
+    return `<div style="font-size:11px;color:#B45309;font-weight:800;">sem bônus na semana ${_brDM(u.inicio)}–${_brDM(u.fim)}</div><div style="font-size:10.5px;color:var(--muted);">${u.estrelas}⭐${f ? ` · precisava de ${f.estrelas}⭐` : ''}</div>`;
+  }
+  return '<div style="font-size:11px;color:#15803D;font-weight:800;">✅ tudo pago</div>';
 }
 function finPorPessoa(L) {
   const porId = new Map();
@@ -1178,7 +1205,7 @@ function finPorPessoa(L) {
       <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;cursor:pointer;" onclick="esFinAbrir('${p.id}')">
         <div><b>${esc(p.nome)}</b> <span style="font-size:11px;color:var(--muted);">${_data.setores?.[p.setor]?.icon || ''} ▾</span>
           <div style="font-size:11px;color:var(--muted);">ganhou ${$c(p.ganho)} · pago <span style="color:#15803D;font-weight:700;">${$c(p.pago)}</span></div></div>
-        <div style="text-align:right;">${p.aPagar > 0 ? `<div style="font-weight:900;color:#B91C1C;">a pagar ${$c(p.aPagar)}</div>` : '<div style="font-size:11px;color:#15803D;font-weight:800;">✅ em dia</div>'}
+        <div style="text-align:right;">${p.aPagar > 0 ? `<div style="font-weight:900;color:#B91C1C;">a pagar ${$c(p.aPagar)}</div>` : _situacaoUltima(p.linhas)}
           ${pend.length > 1 ? `<button class="es-btn g" style="padding:2px 8px;margin-top:3px;" onclick="event.stopPropagation();esFinPagarPessoa('${p.id}')">✅ Pagar os ${pend.length} ciclos</button>` : ''}</div>
       </div>
       ${ab ? p.linhas.map(x => _finLinhaItem(x, false)).join('') : ''}
