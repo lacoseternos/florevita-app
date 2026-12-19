@@ -16,7 +16,7 @@ import { $c } from '../utils/formatters.js';
 import { toast } from '../utils/helpers.js';
 import { getColabs } from '../services/auth.js';
 import { GET, PUT } from '../services/api.js';
-import { todasExtras } from './rh.js';
+import { todasExtras, folgasCompradas } from './rh.js';
 
 // ── STORAGE ──────────────────────────────────────────────────
 const LS_DADOS  = 'fv_rh_dados';
@@ -556,6 +556,7 @@ function renderFormContracheque(colab, dados, mesAno) {
       <div><label style="font-size:10px;color:var(--muted);">Adic. Vale Transp. (R$)</label><input type="number" class="fi" id="rh-adic-vt" value="${adicVt}" min="0" step="0.01"/></div>
       <div><label style="font-size:10px;color:var(--muted);">Outro vencimento (R$)</label><input type="number" class="fi" id="rh-outro-venc" value="${draft.outroVenc||0}" min="0" step="0.01"/></div>
     </div>
+    ${(() => { const ck = String(colab?._id || colab?.id || colab?.backendId || colab?.email || colab?.name || ''); const fc = folgasCompradas(mesAno + '-01', mesAno + '-31').filter(e => e.colabKey === ck); return fc.length ? `<div style="background:#ECFDF5;border:1px solid #A7F3D0;border-radius:8px;padding:8px 10px;margin-bottom:8px;font-size:12px;color:#065F46;">📅 Folgas compradas neste mês: <b>${fc.length}</b> (${fc.map(e => e.data.slice(8, 10) + '/' + e.data.slice(5, 7) + (Number(e.valor) > 0 ? ' R$ ' + Number(e.valor).toFixed(2).replace('.', ',') : '')).join(', ')}) — lance em "Outro vencimento".</div>` : ''; })()}
     ${(() => { const ck = String(colab?._id || colab?.id || colab?.backendId || colab?.email || colab?.name || ''); const h = todasExtras(mesAno + '-01', mesAno + '-31').filter(e => e.colabKey === ck).reduce((t, e) => t + (Number(e.horas) || 0), 0); return h ? `<div style="background:#F5F3FF;border:1px solid #DDD6FE;border-radius:8px;padding:8px 10px;margin-bottom:8px;font-size:12px;color:#5B21B6;">⏰ Horas extras pagas no RH neste mês (registradas + quartas automáticas): <b>${String(h).replace('.', ',')}h</b> <button type="button" class="btn btn-ghost btn-xs" onclick="var i=document.getElementById('rh-he-qtd');if(i){i.value='${h}';i.dispatchEvent(new Event('input',{bubbles:true}));i.dispatchEvent(new Event('change',{bubbles:true}));}">Usar em H.Extra qtd</button></div>` : ''; })()}
     <div style="text-align:right;font-size:13px;font-weight:700;color:#15803D;">Total Vencimentos: R$ ${fmtNum(totalVenc)}</div>
   </div>

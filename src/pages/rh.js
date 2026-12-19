@@ -82,10 +82,33 @@ function extrasAutomaticas(ini, fimS) {
   }
   return out;
 }
+// ── Tipos de registro (Marcia 19/dez) ──
+//   fixo      → horas combinadas (ex.: 2h), pagas mesmo que o ponto mostre outra coisa.
+//   excedente → o que passar da jornada normal do dia, calculado pelo ponto.
+//   folga     → folga comprada (trabalhou no dia de folga). Não soma em horas.
+// Fora dos dias registrados, a hora a mais vai pro banco de horas e não é paga.
+const tipoExtra = (e) => e?.tipo || 'fixo';
+function _diaPontoDe(colabKey, data) {
+  const c = getColabs().find(x => _colabKey(x) === colabKey) || { _id: String(colabKey).replace(/^cb_api_/, '') };
+  return pontosColabPeriodo(c, _pontosCache || [], new Date(data + 'T00:00:00'), new Date(data + 'T23:59:59'))[0] || null;
+}
+function _horasExcedente(e) {
+  const g = _diaPontoDe(e.colabKey, e.data);
+  const jorn = Math.round((Number(e.jornada) || 8) * 60);
+  if (!g || !g.entrada) return { horas: 0, aviso: 'sem ponto nesse dia' };
+  if (!g.saida) return { horas: 0, aviso: e.data === _ymd(new Date()) ? 'calcula quando ela bater a saída' : '⚠️ ponto sem saída — corrija o ponto' };
+  const trab = minutosTrabalhados(g);
+  return { horas: Math.max(0, Math.round((trab - jorn) / 15) / 4), aviso: `trabalhou ${fmtHorasPonto(trab)}, jornada ${fmtHorasPonto(jorn)}` };
+}
 // Todas as horas extras pagas do período (registradas à mão + automáticas das quartas).
+// Folga comprada fica de fora (é contada em folgasCompradas).
 export function todasExtras(ini, fimS) {
-  const manuais = (S._rhExtras || []).filter(e => e.data >= ini && e.data <= fimS);
+  const manuais = (S._rhExtras || []).filter(e => e.data >= ini && e.data <= fimS && tipoExtra(e) !== 'folga')
+    .map(e => tipoExtra(e) === 'excedente' ? (() => { const x = _horasExcedente(e); return { ...e, horas: x.horas, calc: x.aviso }; })() : e);
   return [...manuais, ...extrasAutomaticas(ini, fimS)];
+}
+export function folgasCompradas(ini, fimS) {
+  return (S._rhExtras || []).filter(e => e.data >= ini && e.data <= fimS && tipoExtra(e) === 'folga');
 }
 
 // Jornada mensal antes de virar hora extra: 200h até nov/2026, 210h a partir de dez/2026.
@@ -883,6 +906,9 @@ function renderRHExtras() {
   const ini = _ymd(inicio), fimS = _ymd(fim);
   const colabs = getColabs().filter(c => c.active !== false).sort((a,b) => (a.name||'').localeCompare(b.name||''));
   const lista = todasExtras(ini, fimS).filter(e => !S._rhColabId || e.colabKey === S._rhColabId);
+  const folgas = folgasCompradas(ini, fimS).filter(e => !S._rhColabId || e.colabKey === S._rhColabId).sort((a, b) => a.data.localeCompare(b.data));
+  const tipoRx = S._rhxTipo || 'fixo';
+  const campoRx = { fixo: ['Horas combinadas', 'Ex: 2', '0.25'], excedente: ['Jornada normal do dia (h)', '8', '0.25'], folga: ['Valor pago (R$, opcional)', 'Ex: 60', '0.01'] }[tipoRx];
   const porColab = {};
   for (const e of lista) { (porColab[e.colabKey] = porColab[e.colabKey] || { nome: e.colabNome, itens: [], total: 0 }); porColab[e.colabKey].itens.push(e); porColab[e.colabKey].total += Number(e.horas) || 0; }
   const hoje = _ymd(new Date());
@@ -890,13 +916,14 @@ function renderRHExtras() {
   if (!Array.isArray(S._rhExtras) || !(_pontosCache || []).length) return `<div class="card" style="text-align:center;padding:40px;color:var(--muted);">Carregando horas extras…</div>`;
   return `
 <div class="card" style="margin-bottom:14px;border:2px solid #DDD6FE;">
-  <div class="card-title">⏰ Registrar hora extra paga</div>
-  <div style="font-size:12px;color:var(--muted);margin-bottom:10px;">Horas que serão <b>pagas no holerite</b>, independente do banco de horas. Jornada do mês: <b>200h até novembro</b> · <b>210h a partir de dezembro</b>.<br>🤖 <b>Automático às quartas:</b> Jessica e Ana Paula 2h fixas · Michele e Natasha as horas trabalhadas na quarta (vem do ponto).</div>
+  <div class="card-title">⏰ Registrar hora extra paga ou folga comprada</div>
+  <div style="font-size:12px;color:var(--muted);margin-bottom:10px;">Só é paga a hora extra <b>registrada aqui</b> (a pedido da loja). Nos outros dias, o que passar do horário vai para o <b>banco de horas</b>. Jornada do mês: <b>200h até novembro</b> · <b>210h a partir de dezembro</b>.<br>🤖 <b>Automático às quartas:</b> Jessica e Ana Paula 2h fixas · Michele e Natasha as horas trabalhadas na quarta (vem do ponto).</div>
+  <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px;">${[['fixo', '⏱️ Horas combinadas', 'Ex.: ficou certo que ela faz 2h extras'], ['excedente', '📈 O que passar da jornada', 'Conta pelo ponto tudo o que ela trabalhar além da jornada nesse dia'], ['folga', '📅 Folga comprada', 'Trabalhou no dia de folga dela']].map(([k, l, t]) => `<button type="button" class="btn btn-sm ${tipoRx === k ? 'btn-primary' : 'btn-ghost'}" data-rhx-tipo="${k}" title="${t}">${l}</button>`).join('')}</div>
   <div style="display:grid;grid-template-columns:2fr 1fr 1fr 2fr auto;gap:8px;align-items:end;">
     <div class="fg" style="margin:0;"><label class="fl">Funcionária</label>
       <select class="fi" id="rhx-colab"><option value="">Escolha…</option>${colabs.map(c => `<option value="${escHtml(_colabKey(c))}" ${S._rhColabId === _colabKey(c) ? 'selected' : ''}>${escHtml(c.name||'')}</option>`).join('')}</select></div>
     <div class="fg" style="margin:0;"><label class="fl">Data</label><input type="date" class="fi" id="rhx-data" value="${hoje}"/></div>
-    <div class="fg" style="margin:0;"><label class="fl">Horas</label><input type="number" class="fi" id="rhx-horas" min="0.25" step="0.25" placeholder="Ex: 2"/></div>
+    <div class="fg" style="margin:0;"><label class="fl">${campoRx[0]}</label><input type="number" class="fi" id="rhx-horas" min="0" step="${campoRx[2]}" placeholder="${campoRx[1]}" ${tipoRx === 'excedente' ? 'value="8"' : ''}/></div>
     <div class="fg" style="margin:0;"><label class="fl">Motivo (opcional)</label><input type="text" class="fi" id="rhx-obs" maxlength="120" placeholder="Ex: fechamento de novembro"/></div>
     <button type="button" class="btn btn-primary" id="rhx-add">+ Registrar</button>
   </div>
@@ -908,10 +935,15 @@ function renderRHExtras() {
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;"><b>${escHtml(g.nome)}</b><span style="font-size:18px;font-weight:900;color:#7C3AED;">${hNum(g.total)}</span></div>
       <table style="width:100%;font-size:12px;border-collapse:collapse;">${g.itens.sort((a,b) => a.data.localeCompare(b.data)).map(e => `<tr style="border-top:1px solid #F1F5F9;">
         <td style="padding:5px;width:90px;">${fmtData(e.data)}</td><td style="padding:5px;font-weight:800;width:60px;">${hNum(Number(e.horas)||0)}</td>
-        <td style="padding:5px;color:${e.auto && !e.horas ? '#B91C1C' : 'var(--muted)'};">${e.auto ? '🤖 ' : ''}${escHtml(e.obs||'')}${e.por ? ' · registrado por ' + escHtml(e.por) : ''}</td>
+        <td style="padding:5px;color:${(e.auto || tipoExtra(e) === 'excedente') && !e.horas ? '#B91C1C' : 'var(--muted)'};">${e.auto ? '🤖 ' : tipoExtra(e) === 'excedente' ? '📈 o que passar da jornada · ' + escHtml(e.calc || '') + (e.obs ? ' · ' : '') : '⏱️ combinadas' + (e.obs ? ' · ' : '')}${escHtml(e.obs||'')}${e.por ? ' · registrado por ' + escHtml(e.por) : ''}</td>
         <td style="padding:5px;text-align:right;">${e.auto ? '<span style="font-size:10px;color:var(--muted);">automático</span>' : `<button type="button" class="btn btn-ghost btn-xs" data-rhx-del="${escHtml(e.id)}">🗑️</button>`}</td></tr>`).join('')}</table>
     </div>`).join('')}
   ${lista.length ? `<div style="text-align:right;font-weight:900;color:#7C3AED;margin-top:6px;">Total do período: ${hNum(lista.reduce((t,e) => t + (Number(e.horas)||0), 0))}</div>` : ''}
+</div>
+<div class="card">
+  <div class="card-title">📅 Folgas compradas no período — ${fmtData(ini)} a ${fmtData(fimS)}</div>
+  ${!folgas.length ? '<div style="text-align:center;color:var(--muted);padding:16px;font-size:12px;">Nenhuma folga comprada neste período.</div>' : `<table style="width:100%;font-size:12.5px;border-collapse:collapse;">${folgas.map(e => `<tr style="border-top:1px solid #F1F5F9;"><td style="padding:6px;width:90px;">${fmtData(e.data)}</td><td style="padding:6px;font-weight:800;">${escHtml(e.colabNome || '')}</td><td style="padding:6px;font-weight:800;color:#047857;width:100px;">${Number(e.valor) > 0 ? 'R$ ' + Number(e.valor).toFixed(2).replace('.', ',') : '<span style="color:var(--muted);font-weight:400;">valor a definir</span>'}</td><td style="padding:6px;color:var(--muted);">${escHtml(e.obs || '')}${e.por ? ' · registrado por ' + escHtml(e.por) : ''}</td><td style="padding:6px;text-align:right;"><button type="button" class="btn btn-ghost btn-xs" data-rhx-del="${escHtml(e.id)}">🗑️</button></td></tr>`).join('')}</table>
+  <div style="text-align:right;font-weight:900;color:#047857;margin-top:6px;">${folgas.length} folga(s) comprada(s)</div>`}
 </div>`;
 }
 
@@ -1082,18 +1114,24 @@ export function bindRHEvents() {
   document.getElementById('rhx-add')?.addEventListener('click', async () => {
     const ck = document.getElementById('rhx-colab')?.value || '';
     const data = document.getElementById('rhx-data')?.value || '';
+    const tipo = S._rhxTipo || 'fixo';
     const horas = Number(String(document.getElementById('rhx-horas')?.value || '').replace(',', '.'));
     const obs = (document.getElementById('rhx-obs')?.value || '').trim();
     if (!ck) return toast('Escolha a funcionária', true);
     if (!/^\d{4}-\d{2}-\d{2}$/.test(data)) return toast('Escolha a data', true);
-    if (!(horas > 0 && horas <= 24)) return toast('Informe as horas (ex: 2 ou 1,5)', true);
+    if (tipo === 'fixo' && !(horas > 0 && horas <= 24)) return toast('Informe as horas combinadas (ex: 2 ou 1,5)', true);
+    if (tipo === 'excedente' && !(horas >= 1 && horas <= 12)) return toast('Informe a jornada normal do dia (ex: 8)', true);
     const c = getColabs().find(x => _colabKey(x) === ck);
-    const novo = { id: 'hx' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), colabKey: ck, colabNome: c?.name || '', data, horas, obs, por: S.user?.name || '', em: new Date().toISOString() };
-    try { await salvarExtras([...(S._rhExtras || []), novo]); toast('⏰ Hora extra registrada'); render(); }
+    const ja = (S._rhExtras || []).find(e => e.colabKey === ck && e.data === data && tipoExtra(e) === tipo);
+    if (ja && !confirm(`Já existe esse registro para ${c?.name || 'ela'} em ${fmtData(data)}. Registrar de novo?`)) return;
+    const base = { id: 'hx' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), tipo, colabKey: ck, colabNome: c?.name || '', data, obs, por: S.user?.name || '', em: new Date().toISOString() };
+    const novo = tipo === 'fixo' ? { ...base, horas } : tipo === 'excedente' ? { ...base, jornada: horas, horas: 0 } : { ...base, horas: 0, valor: horas > 0 ? Math.round(horas * 100) / 100 : 0 };
+    try { await salvarExtras([...(S._rhExtras || []), novo]); toast(tipo === 'folga' ? '📅 Folga comprada registrada' : '⏰ Hora extra registrada'); render(); }
     catch (e) { toast('Não salvou: ' + (e.message || e), true); }
   });
+  document.querySelectorAll('[data-rhx-tipo]').forEach(b => b.addEventListener('click', () => { S._rhxTipo = b.dataset.rhxTipo; render(); }));
   document.querySelectorAll('[data-rhx-del]').forEach(b => b.addEventListener('click', async () => {
-    if (!confirm('Apagar este registro de hora extra?')) return;
+    if (!confirm('Apagar este registro?')) return;
     try { await salvarExtras((S._rhExtras || []).filter(e => e.id !== b.dataset.rhxDel)); toast('Registro apagado'); render(); }
     catch (e) { toast('Não apagou: ' + (e.message || e), true); }
   }));
