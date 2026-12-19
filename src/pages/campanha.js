@@ -1039,7 +1039,7 @@ function tabAPagar() {
   if (!_aPagar && !_aPagarErro) { carregarAPagar(); return '<div class="card" style="text-align:center;padding:30px;color:var(--muted);">⏳ Vendo quem recebe… (uns segundos)</div>'; }
   if (_aPagarErro) return `<div class="card" style="color:var(--red);padding:20px;">⚠️ ${esc(_aPagarErro)} <button class="es-btn" onclick="esAPagarRecarregar()">Tentar de novo</button></div>`;
   // Virou o dia: o servidor está refazendo a conta (leva 1 a 2 min). Busca de novo sozinho.
-  if (_aPagar.atualizando) { setTimeout(() => { if (_aPagar?.atualizando) { _aPagar = null; carregarAPagar(); } }, 20000); return '<div class="card" style="text-align:center;padding:30px;color:var(--muted);">⏳ Fechando a semana e calculando quem recebe… atualiza sozinho em instantes.</div>'; }
+  if (_aPagar.atualizando) { if (!_aPagar._agendado) { _aPagar._agendado = true; setTimeout(() => { if (_aPagar?.atualizando) { _aPagar = null; carregarAPagar(); } }, 20000); } return '<div class="card" style="text-align:center;padding:30px;color:var(--muted);">⏳ Calculando quem recebe com os dados mais novos… a lista aparece sozinha em 1 a 2 minutos.</div>'; }
   const it = _aPagar.itens || [];
   const cab = `<div class="card" style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
     <div><div style="font-weight:900;font-size:15px;">💰 A pagar</div>
@@ -1061,6 +1061,7 @@ function tabAPagar() {
       <button class="es-btn g" onclick="esPagarItem(${i})">✅ Marcar pago</button>` : ''}
     </div></div>`).join('');
 }
+// Atualizar: o servidor refaz a conta por trás (1 a 2 min); a tela pergunta de novo sozinha.
 window.esAPagarRecarregar = () => { _aPagar = null; _aPagarErro = ''; carregarAPagar(true); _render(); };
 window.esCopiarMsg = (i, btn) => _copiarTexto(document.getElementById('es-msg-' + i)?.innerText || '', btn);
 // 📋 Mensagem de qualquer semana fechada, direto do histórico (Marcia 19/dez).
