@@ -3645,21 +3645,16 @@ export async function showEditOrderModal(orderId){
               assignedDriverName: newName,
               assignedAt: new Date().toISOString(),
             };
-            // Recalcula total considerando diferenca de taxa
-            const totalAtual = Number(o.total || 0);
-            const novoTotal = totalAtual - taxaAntiga + newFee;
-            if (Math.abs(novoTotal - totalAtual) > 0.01) {
-              driverPayload.total = Math.max(0, novoTotal);
-            }
+            // Marcia 21/dez: trocar o entregador muda só a taxa DELE; o total do
+            // cliente (o que ele pagou) fica como está.
+            void taxaAntiga;
           }
         } else {
           // Admin selecionou "Sem entregador" — limpa todos os campos
           if (o.driverName || o.driverId) {
-            const taxaAntiga = Number(o.deliveryFee || 0);
             driverPayload = {
               driverId: '', driverBackendId: '', driverName: '', driverEmail: '',
-              deliveryFee: 0, assignedDeliveryFee: 0, assignedDriverName: '',
-              total: Math.max(0, Number(o.total || 0) - taxaAntiga),
+              assignedDeliveryFee: 0, assignedDriverName: '',
             };
           }
         }

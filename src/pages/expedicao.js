@@ -150,15 +150,13 @@ export async function cancelExpedicao(orderId, motivo) {
     expedidoEm: order.expedidoEm,
   };
 
-  // Recalcula total SEM a taxa de entrega
-  const taxaAntiga = Number(order.deliveryFee || order.assignedDeliveryFee || 0);
-  const novoTotal = Math.max(0, Number(order.total || 0) - taxaAntiga);
+  // Marcia 21/dez: o TOTAL é o que o cliente pagou — cancelar a expedição NUNCA
+  // mexe nele. Antes tirava a taxa do entregador do total (R$ 189,90 virava
+  // R$ 169,90 em pedido de frete grátis).
 
   const payload = {
     status: 'Pronto', // volta pro status anterior
     driverId: '', driverName: '', driverEmail: '', driverBackendId: '',
-    deliveryFee: 0,
-    total: novoTotal,
     assignedDeliveryFee: 0, assignedDriverName: '', assignedAt: null,
     // Limpa expedicao
     expedidorId: '', expedidorNome: '', expedidorEmail: '', expedidoEm: null,
