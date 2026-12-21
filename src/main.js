@@ -948,8 +948,7 @@ function renderApp(){
     {k:'fotosEntrega',l:'Fotos das Entregas',i:'📷',m:'delivery',s:'Operação',hide:['Entregador']},
     {k:'ponto',l:'Ponto Eletrônico',i:'🕐',m:'ponto',s:'Operação'},
     {k:'mensagens',l:'Mensagens Prontas',i:'💬',m:'_alwaysOn',s:'Operação',hide:['Entregador']},
-    // 💐 Orçamento de buquê (Marcia 21/dez): por enquanto só gerência — liberar às atendentes depois.
-    {k:'orcamento',l:'Orçamentos',i:'💐',m:'_alwaysOn',s:'Operação', adminOrGerente:true},
+    // 💐 Orçamento de buquê: fica DENTRO do PDV (botão no topo), não no menu (Marcia 21/dez).
     {k:'financeiro',l:'Financeiro',i:'💰',m:'financial',s:'Financeiro'},
     {k:'notasFiscais',l:'Notas Fiscais',i:'🧾',m:'notasFiscais',s:'Financeiro'},
     {k:'relatorios',l:'Relatórios',i:'📈',m:'reports',s:'Financeiro'},

@@ -1,4 +1,5 @@
 // ── PDV (Ponto de Venda) ─────────────────────────────────────
+import { podeOrcamento } from './orcamento.js';
 import { fotosDaDescricao } from '../utils/fotosCombo.js';
 import { S, PDV, DELIVERY_FEES, BAIRROS_MANAUS, resetPDV } from '../state.js';
 import { $c, emoji, esc, ini, productImgUrl } from '../utils/formatters.js';
@@ -1781,7 +1782,7 @@ export function renderPDV(){
   const _modoSeg = `<div class="pdv-modo-seg" role="group" aria-label="Jeito de lançar">
     <button type="button" class="${_fichasOn ? 'on' : ''}" onclick="pdvModoFichas(1)">🗂️ Lançar em fichas</button>
     <button type="button" class="${_fichasOn ? '' : 'on'}" onclick="pdvModoFichas(0)">📝 Lançar em formulário</button>
-  </div>`;
+  </div>${podeOrcamento() ? `<button type="button" class="btn btn-ghost btn-sm" style="margin-left:8px;border-color:var(--rose);color:var(--rose);font-weight:800;" onclick="setPage('orcamento')" title="Montar orçamento de buquê personalizado">💐 Orçamento</button>` : ''}`;
   const _fichasBar = _fichasOn ? `<div class="pdv-fx-top">
     <div class="pdv-fx-top-l"><div class="pdv-fx-kicker">Novo pedido</div><div class="pdv-fx-h1">Lançar pedido</div></div>
     ${_modoSeg}

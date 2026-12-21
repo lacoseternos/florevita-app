@@ -14,6 +14,11 @@ const brl = (v) => (Number(v) || 0).toLocaleString('pt-BR', { style: 'currency',
 const _rr = () => import('../main.js').then((m) => m.render()).catch(() => {});
 const ehGerencia = () => { const r = String(S.user?.role || '').toLowerCase(), c = String(S.user?.cargo || '').toLowerCase(); return ['administrador', 'gerente'].includes(r) || ['admin', 'gerente', 'administrador'].includes(c); };
 
+// Fica DENTRO do PDV (botão no topo). Por enquanto só a gerência vê;
+// quando a tabela de custos estiver pronta, é só trocar pra true.
+export const ORCAMENTO_LIBERADO_ATENDENTES = false;
+export const podeOrcamento = () => ORCAMENTO_LIBERADO_ATENDENTES || ehGerencia();
+
 export const GRUPOS = [
   { k: 'flores', l: 'Flores', i: '🌹' },
   { k: 'folhagens', l: 'Folhagens', i: '🌿' },
@@ -117,7 +122,8 @@ export function renderOrcamento() {
   const o = O();
   const g = ehGerencia();
   const abas = [['novo', '💐 Novo orçamento'], ['gerados', g ? '📋 Orçamentos gerados' : '📋 Meus orçamentos'], ...(g ? [['tabela', '⚙️ Tabela e margem']] : [])];
-  const topo = `<div class="orc-top"><div><div class="orc-kicker">Buquê personalizado</div><div class="orc-h1">Orçamento</div></div>
+  if (!podeOrcamento()) return '<div class="card" style="text-align:center;padding:30px;color:var(--muted);">O orçamento ainda não foi liberado.</div>';
+  const topo = `<div class="orc-top"><div><button type="button" class="btn btn-ghost btn-sm" style="margin-bottom:6px;" onclick="setPage('pdv')">← Voltar ao PDV</button><div class="orc-kicker">Buquê personalizado</div><div class="orc-h1">Orçamento</div></div>
     <div class="orc-seg">${abas.map(([k, l]) => `<button type="button" class="${o.aba === k ? 'on' : ''}" onclick="orcAba('${k}')">${l}</button>`).join('')}</div></div>`;
   if (!_tab) return CSS + topo + '<div class="card" style="text-align:center;padding:30px;color:var(--muted);">Carregando…</div>';
   if (o.aba === 'gerados') return CSS + topo + _htmlGerados();
