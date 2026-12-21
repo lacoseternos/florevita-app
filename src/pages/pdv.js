@@ -1,4 +1,5 @@
 // ── PDV (Ponto de Venda) ─────────────────────────────────────
+import { fotosDaDescricao } from '../utils/fotosCombo.js';
 import { S, PDV, DELIVERY_FEES, BAIRROS_MANAUS, resetPDV } from '../state.js';
 import { $c, emoji, esc, ini, productImgUrl } from '../utils/formatters.js';
 import { POST, PATCH, GET, DELETE } from '../services/api.js';
@@ -453,9 +454,12 @@ export function _pdvFotoInfo(item){
   const prod = (S.products||[]).find(p => p._id === baseId);
   const sku = String(item?.sku || item?.code || prod?.sku || prod?.code || '').toUpperCase();
   const isTrilho = /trilho/.test(nome);
-  const precisa = /polar(oid|óide)/.test(nome) || isTrilho;
+  // Combo com Polaroid/trilho que não diz no nome (Combo Apaixonado): pela descrição.
+  const doCombo = /polar(oid|óide)|trilho/.test(nome) ? 0 : fotosDaDescricao(prod?.descricao || prod?.description || '');
+  const precisa = /polar(oid|óide)/.test(nome) || isTrilho || doCombo > 0;
   let porUni = 1;
-  if (sku === 'LE0456' || (/cone/.test(nome) && /polar(oid|óide)/.test(nome))) porUni = 3;
+  if (doCombo > 0) porUni = doCombo;
+  else if (sku === 'LE0456' || (/cone/.test(nome) && /polar(oid|óide)/.test(nome))) porUni = 3;
   else if (isTrilho) {
     const m = nome.match(/(\d+)\s*fotos?/) || nome.match(/trilho\D*(\d+)/);
     const n = m ? parseInt(m[1], 10) : 0;
