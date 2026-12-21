@@ -67,47 +67,49 @@ function calcular() {
 function mensagem() {
   const o = O(), { escolhidos, livres, total } = calcular();
   const nome = String(o.cliente || '').trim().split(/\s+/)[0];
-  const linhas = [...escolhidos.map((it) => `• ${it.qtd}× ${it.nome}`), ...livres.map((x) => `• ${x.qtd}× ${x.nome}`)];
+  // Etiqueta da loja: o custo entra no valor, mas não aparece pro cliente (Marcia 21/dez).
+  const linhas = [...escolhidos.filter((it) => it.grupo !== 'etiqueta').map((it) => `• ${it.qtd}× ${it.nome}`), ...livres.map((x) => `• ${x.qtd}× ${x.nome}`)];
   return `Olá${nome ? ', ' + nome : ''}! 🌸\nSegue o orçamento do seu buquê personalizado:\n\n${o.desc ? '💐 *' + String(o.desc).trim() + '*\n' : ''}${linhas.join('\n')}\n\n💰 *Valor: ${brl(total)}*\n\nÉ só me confirmar que eu já reservo para você! 😊`;
 }
 
 const CSS = `<style id="orc-css">
-.orc-wrap{display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:16px;align-items:start;}
+.orc-wrap{display:grid;grid-template-columns:minmax(0,1fr) 420px;gap:16px;align-items:start;}
 @media (max-width:1024px){.orc-wrap{grid-template-columns:1fr;}}
 .orc-top{display:flex;align-items:flex-end;justify-content:space-between;gap:10px;margin-bottom:14px;flex-wrap:wrap;}
 .orc-kicker{font-size:11px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);}
-.orc-h1{font-family:'Playfair Display',serif;font-size:24px;color:var(--ink);}
+.orc-h1{font-family:'Playfair Display',serif;font-size:28px;color:var(--ink);}
 .orc-seg{display:inline-flex;background:var(--cream);border:1px solid var(--border);border-radius:999px;padding:3px;gap:2px;}
-.orc-seg button{border:none;background:none;border-radius:999px;padding:7px 14px;font-size:12.5px;font-weight:700;color:var(--muted);cursor:pointer;}
+.orc-seg button{border:none;background:none;border-radius:999px;padding:9px 16px;font-size:14px;font-weight:700;color:var(--muted);cursor:pointer;}
 .orc-seg button.on{background:#fff;color:var(--rose);box-shadow:0 1px 3px rgba(0,0,0,.08);}
 .orc-cats{display:flex;gap:6px;flex-wrap:wrap;padding-bottom:10px;}
-.orc-cats button{flex-shrink:0;border:1.5px solid var(--border);background:#fff;border-radius:999px;padding:6px 12px;font-size:12.5px;font-weight:700;color:#475569;cursor:pointer;}
+.orc-cats button{flex-shrink:0;border:1.5px solid var(--border);background:#fff;border-radius:999px;padding:8px 15px;font-size:14.5px;font-weight:700;color:#475569;cursor:pointer;}
 .orc-cats button.on{border-color:var(--rose);background:var(--petal);color:var(--rose);}
-.orc-cats button .n{background:var(--rose);color:#fff;border-radius:999px;padding:0 6px;font-size:10.5px;margin-left:4px;}
-.orc-itens{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:10px;}
-.orc-it{border:1.5px solid var(--border);background:#fff;border-radius:14px;padding:12px;display:flex;flex-direction:column;gap:10px;}
+.orc-cats button .n{background:var(--rose);color:#fff;border-radius:999px;padding:1px 7px;font-size:12px;margin-left:4px;}
+.orc-itens{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:12px;}
+.orc-it{border:1.5px solid var(--border);background:#fff;border-radius:14px;padding:14px;display:flex;flex-direction:column;gap:10px;}
 .orc-it.sel{border-color:var(--rose);background:var(--petal);}
-.orc-it .nm{font-size:13.5px;font-weight:700;color:var(--ink);line-height:1.3;}
+.orc-it .nm{font-size:16px;font-weight:700;color:var(--ink);line-height:1.3;}
 .orc-qtd{display:flex;align-items:center;justify-content:space-between;background:var(--cream);border-radius:999px;padding:3px;}
-.orc-qtd button{width:30px;height:30px;border-radius:50%;border:none;background:#fff;font-size:16px;font-weight:800;color:var(--rose);cursor:pointer;box-shadow:0 1px 2px rgba(0,0,0,.08);}
-.orc-qtd b{font-size:15px;min-width:24px;text-align:center;}
+.orc-qtd button{width:38px;height:38px;border-radius:50%;border:none;background:#fff;font-size:20px;font-weight:800;color:var(--rose);cursor:pointer;box-shadow:0 1px 2px rgba(0,0,0,.08);}
+.orc-qtd b{font-size:18px;min-width:24px;text-align:center;}
 .orc-rs{position:sticky;top:12px;border:1px solid var(--border);border-radius:16px;overflow:hidden;background:#fff;}
 .orc-rs-h{padding:16px 18px 13px;background:linear-gradient(135deg,var(--petal),#fff);border-bottom:1px solid var(--border);}
-.orc-rs-h b{font-family:'Playfair Display',serif;font-size:17px;color:var(--ink);}
+.orc-rs-h b{font-family:'Playfair Display',serif;font-size:20px;color:var(--ink);}
 .orc-rs-sec{padding:12px 18px;border-bottom:1px solid #F5ECEA;}
-.orc-lb{font-size:10.5px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);font-weight:800;margin-bottom:6px;}
-.orc-li{display:flex;justify-content:space-between;gap:8px;font-size:13px;padding:3px 0;}
-.orc-li button{border:none;background:none;color:var(--muted);cursor:pointer;font-size:13px;}
+.orc-lb{font-size:12px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);font-weight:800;margin-bottom:6px;}
+.orc-li{display:flex;justify-content:space-between;gap:8px;font-size:15px;padding:4px 0;}
+.orc-li button{border:none;background:none;color:var(--muted);cursor:pointer;font-size:15px;}
 .orc-mo{display:flex;gap:6px;flex-wrap:wrap;}
-.orc-mo button{border:1.5px solid var(--border);background:#fff;border-radius:999px;padding:6px 12px;font-size:12.5px;font-weight:700;color:#475569;cursor:pointer;}
+.orc-mo button{border:1.5px solid var(--border);background:#fff;border-radius:999px;padding:8px 15px;font-size:14.5px;font-weight:700;color:#475569;cursor:pointer;}
 .orc-mo button.on{border-color:var(--rose);background:var(--petal);color:var(--rose);}
 .orc-tot{padding:16px 18px;display:flex;justify-content:space-between;align-items:baseline;background:var(--cream);}
-.orc-tot span{font-size:12px;font-weight:800;text-transform:uppercase;letter-spacing:.08em;color:var(--ink2);}
-.orc-tot b{font-size:26px;color:var(--rose);font-weight:800;}
-.orc-msg{margin:12px;border:1px dashed var(--border);border-radius:12px;padding:10px 12px;font-size:12.5px;line-height:1.55;white-space:pre-wrap;background:#FCFAF9;max-height:220px;overflow:auto;}
+.orc-tot span{font-size:13.5px;font-weight:800;text-transform:uppercase;letter-spacing:.08em;color:var(--ink2);}
+.orc-tot b{font-size:32px;color:var(--rose);font-weight:800;}
+.orc-msg{margin:12px;border:1px dashed var(--border);border-radius:12px;padding:12px 14px;font-size:14.5px;line-height:1.6;white-space:pre-wrap;background:#FCFAF9;max-height:300px;overflow:auto;}
 .orc-acoes{display:grid;gap:8px;padding:0 12px 14px;}
-.orc-copiar{border:none;background:var(--rose);color:#fff;border-radius:12px;padding:12px;font-size:14px;font-weight:800;cursor:pointer;}
-.orc-salvar{border:1.5px solid var(--rose);background:#fff;color:var(--rose);border-radius:12px;padding:10px;font-size:13px;font-weight:800;cursor:pointer;}
+.orc-copiar{border:none;background:var(--rose);color:#fff;border-radius:12px;padding:14px;font-size:16px;font-weight:800;cursor:pointer;}
+.orc-salvar{border:1.5px solid var(--rose);background:#fff;color:var(--rose);border-radius:12px;padding:12px;font-size:14.5px;font-weight:800;cursor:pointer;}
+.orc-wrap .fi{font-size:15px;padding:11px 12px;}
 </style>`;
 
 export function renderOrcamento() {
