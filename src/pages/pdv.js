@@ -1143,7 +1143,7 @@ function _pdvResumoFxHTML() {
     <div class="pdv-rs-acoes"><div class="pdv-rs-acoes-h">⚡ Ações rápidas</div>
       <button type="button" onclick="togglePdvQuickBalcao(true)">🏪 Venda balcão</button>
       <button type="button" onclick="togglePdvQuickUber(true)">🚗 Retirada Uber</button>
-      <button type="button" disabled title="Em breve">🧾 Orçamento <small>em breve</small></button>
+      ${podeOrcamento() ? '<button type="button" onclick="setPage(\'orcamento\')">💐 Orçamento de buquê</button>' : '<button type="button" disabled title="Em breve">💐 Orçamento <small>em breve</small></button>'}
     </div>
   </div>
   <div class="pdv-rs-mini">
@@ -1782,7 +1782,7 @@ export function renderPDV(){
   const _modoSeg = `<div class="pdv-modo-seg" role="group" aria-label="Jeito de lançar">
     <button type="button" class="${_fichasOn ? 'on' : ''}" onclick="pdvModoFichas(1)">🗂️ Lançar em fichas</button>
     <button type="button" class="${_fichasOn ? '' : 'on'}" onclick="pdvModoFichas(0)">📝 Lançar em formulário</button>
-  </div>${podeOrcamento() ? `<button type="button" class="btn btn-ghost btn-sm" style="margin-left:8px;border-color:var(--rose);color:var(--rose);font-weight:800;" onclick="setPage('orcamento')" title="Montar orçamento de buquê personalizado">💐 Orçamento</button>` : ''}`;
+  </div>`;
   const _fichasBar = _fichasOn ? `<div class="pdv-fx-top">
     <div class="pdv-fx-top-l"><div class="pdv-fx-kicker">Novo pedido</div><div class="pdv-fx-h1">Lançar pedido</div></div>
     ${_modoSeg}

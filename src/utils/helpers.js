@@ -53,7 +53,7 @@ const PAGE_TO_MOD = {
   ponto:'ponto', financeiro:'financial', relatorios:'reports',
   whatsapp:'whatsapp', usuarios:'users',
   colaboradores:'users', impressao:'impressao', backup:'backup',
-  config:'config', ecommerce:'ecommerce', orcamento:'orcamentos',
+  config:'config', ecommerce:'ecommerce', orcamento:'pdv', // orçamento fica no PDV (Marcia 21/dez)
   entregador:'delivery', notasFiscais:'notasFiscais',
   rh:'rh', metas:'reports', meuPainel:'_alwaysOn',
   alertas:'alertas', auditLogs:'auditLogs', agenteTI:'agenteTI',
