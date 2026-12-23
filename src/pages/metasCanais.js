@@ -504,6 +504,88 @@ function renderMetaLoja() {
     </table></div></div>` : ''}`;
 }
 
+// ── 🎄 META DE NATAL (Marcia 23/dez): os R$ por trás da % da TV/Meu Painel ──
+// Mesma regra do metaNatal() do servidor: meta AGRESSIVA de 01 a 23/12 + metade
+// do dia 24 (vale até 12h). A % oficial vem de lá; aqui só abre os números.
+const NATAL_FIM = '2026-12-24';
+let _natalD = null, _natalAt = 0, _natalLoading = false;
+function _carregarNatal() {
+  if (_natalLoading) return;
+  _natalLoading = true;
+  Promise.all([
+    GET(`/metas/relatorio?mes=2026-12&cenario=agressiva&from=2026-12-01&to=${NATAL_FIM}`),
+    GET('/metas/config/2026-12'),
+    GET('/comissoes/resumo-dia').catch(() => null),
+  ]).then(([rel, cfg, dia]) => { _natalD = { rel, cfg, oficial: dia?.metaNatal || null }; })
+    .catch(e => { _natalD = { erro: e.message || 'Erro ao carregar' }; })
+    .finally(() => { _natalLoading = false; _natalAt = Date.now(); _render(); });
+}
+window.metasNatalAtualizar = () => { _natalD = null; _carregarNatal(); _render(); };
+function renderMetaNatal() {
+  if (!_natalD || Date.now() - _natalAt > 120000) _carregarNatal();
+  if (!_natalD) return '<div class="card" style="color:var(--muted);">⏳ Carregando a meta de Natal…</div>';
+  if (_natalD.erro) return `<div class="card" style="color:var(--red);">${esc(_natalD.erro)} <button type="button" class="btn btn-ghost btn-sm" onclick="metasNatalAtualizar()">Tentar de novo</button></div>`;
+  const { rel, cfg, oficial } = _natalD;
+  const hoje = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Manaus' });
+  const cal = (cfg._calendario || []).filter(d => d.dia <= NATAL_FIM);
+  if (!cal.length) return '<div class="card">Dezembro ainda não tem o planejamento dos dias em Metas do mês.</div>';
+  const peso = (d) => d === NATAL_FIM ? 0.5 : 1;
+  const metaDe = Object.fromEntries(cal.map(d => [d.dia, (d.agressiva || 0) * peso(d.dia)]));
+  const alvo = cal.reduce((t, d) => t + metaDe[d.dia], 0);
+  const soma = rel.diaADia.reduce((t, d) => t + (d.realizado || 0), 0);
+  const encerrada = !!oficial?.encerrada;
+  // Depois das 12h do dia 24 as vendas não contam: aí vale a % oficial.
+  const pctSoma = alvo ? Math.floor(soma / alvo * 1000) / 10 : 0;
+  const aprox = encerrada && oficial.pct < pctSoma;
+  const vendido = aprox ? Math.round(alvo * oficial.pct / 100) : soma;
+  const pct = encerrada && oficial ? oficial.pct : pctSoma;
+  const falta = Math.max(0, alvo - vendido);
+  const ateHoje = cal.reduce((t, d) => t + (d.dia <= hoje ? metaDe[d.dia] : 0), 0);
+  const dif = vendido - ateHoje;
+  const pctBR = (v) => (Math.round(v * 10) / 10).toLocaleString('pt-BR') + '%';
+  const box = (l, v, cor, sub = '') => `<div style="background:#fff;border:1px solid var(--border);border-radius:12px;padding:12px;"><div style="font-size:11px;color:var(--muted);font-weight:700;text-transform:uppercase;">${l}</div><div style="font-size:22px;font-weight:900;color:${cor};">${v}</div>${sub ? `<div style="font-size:12px;color:var(--muted);">${sub}</div>` : ''}</div>`;
+  const th = (t, dir) => `<th style="padding:7px;text-align:${dir ? 'right' : 'left'};">${t}</th>`;
+  const td = (t, x = '') => `<td style="padding:7px;text-align:right;${x}">${t}</td>`;
+  const corDif = (v) => `color:${v >= 0 ? '#15803D' : '#B91C1C'};font-weight:700;`;
+  const sinal = (v) => (v > 0 ? '+' : '') + $cc(v);
+  let am = 0, av = 0;
+  const linhas = rel.diaADia.filter(d => d.dia <= hoje).map(d => {
+    const m = metaDe[d.dia] || 0; am += m; av += d.realizado || 0;
+    const parcial = d.dia === hoje && !encerrada;
+    const sem = new Date(d.dia + 'T12:00:00Z').toLocaleDateString('pt-BR', { weekday: 'short', timeZone: 'UTC' }).replace('.', '');
+    return `<tr style="border-top:1px solid var(--border);${parcial ? 'background:#FFFBEB;' : ''}"><td style="padding:7px;white-space:nowrap;">${d.dia.slice(8)}/12 <span style="color:var(--muted);">${sem}</span>${parcial ? ' <b style="font-size:11px;color:#B45309;">hoje, em andamento</b>' : ''}</td>${td(m ? $cc(m) : '—')}${td($cc(d.realizado), 'font-weight:700;')}${td(sinal((d.realizado || 0) - m), corDif((d.realizado || 0) - m))}${td(sinal(av - am), corDif(av - am))}${td(d.pedidos)}</tr>`;
+  }).join('');
+  const temCanal = cal.every(d => d.canais);
+  const canais = rel.porCanal.map(c => {
+    const m = temCanal ? cal.reduce((t, d) => t + (d.canais[c.canal]?.agressiva || 0) * peso(d.dia), 0) : null;
+    return `<tr style="border-top:1px solid var(--border);"><td style="padding:7px;font-weight:600;">${CANAL_LABEL[c.canal] || esc(c.canal)}</td>${td(m == null ? '—' : $cc(m))}${td($cc(c.realizado), 'font-weight:700;')}${td(m ? pctBR(c.realizado / m * 100) : '—')}${td(m == null ? '—' : c.realizado >= m ? '✅ Bateu' : $cc(m - c.realizado), m != null && c.realizado < m ? 'color:#B91C1C;font-weight:700;' : 'color:#15803D;font-weight:700;')}${td($cc(c.ticket))}</tr>`;
+  }).join('');
+  const msg = pct >= 100 ? '🎉 Meta batida! Fecha nos dias 26/12 e 02/01.' : encerrada ? 'Prazo encerrado: a meta não foi batida.'
+    : `Faltam <b>${$cc(falta)}</b> até 24/12 às 12h para fechar nos dias 26/12 e 02/01.`;
+  return `<div class="card" style="border:1.5px solid #F6D785;background:linear-gradient(135deg,#F0FDF4,#FFFBEB);">
+    <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:flex-start;">
+      <div><div style="font-size:18px;font-weight:900;color:#166534;">🎄 Meta de Natal</div>
+        <div style="font-size:13px;color:#475569;">Meta agressiva de 01/12 até 24/12 às 12h. A equipe vê só a %; os valores aparecem só para a gerência.</div></div>
+      <button type="button" class="btn btn-ghost btn-sm" onclick="metasNatalAtualizar()">🔄 Atualizar</button>
+    </div>
+    <div style="font-size:34px;font-weight:900;color:#166534;margin-top:6px;">${pctBR(pct)}</div>
+    <div style="height:14px;border-radius:8px;background:#E2E8F0;overflow:hidden;"><div style="height:100%;width:${Math.min(100, pct)}%;background:linear-gradient(90deg,#22C55E,#EAB308);"></div></div>
+    <div style="font-size:14px;margin-top:8px;">${msg}</div>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin-top:12px;">
+      ${box('Meta total', $cc(alvo), '#334155', '01 a 23/12 + metade do dia 24')}
+      ${box('Vendido', (aprox ? '≈ ' : '') + $cc(vendido), '#1E40AF', aprox ? 'só até 24/12 às 12h' : rel.resumo.pedidos + ' pedidos pagos')}
+      ${box('Falta', falta ? $cc(falta) : '✅ Nada', falta ? '#B91C1C' : '#15803D')}
+      ${encerrada ? '' : box('Contra o previsto até hoje', sinal(dif), dif >= 0 ? '#15803D' : '#B45309', 'previsto: ' + $cc(ateHoje) + ' (com o dia de hoje inteiro)')}
+    </div>
+  </div>
+  <div class="card" style="margin-top:14px;"><div class="card-title">🏷️ Por canal</div><div style="overflow-x:auto;"><table style="width:100%;border-collapse:collapse;font-size:13px;">
+    <thead><tr style="color:var(--muted);font-size:11px;">${th('Canal')}${th('Meta até 24/12', 1)}${th('Vendido', 1)}${th('%', 1)}${th('Falta', 1)}${th('Ticket', 1)}</tr></thead><tbody>${canais}</tbody></table></div>
+    <div style="font-size:12px;color:var(--muted);margin-top:8px;">O que vale para a meta é a soma de todos os canais: um canal que passou compensa outro que faltou.</div></div>
+  <div class="card" style="margin-top:14px;"><div class="card-title">📅 Dia a dia</div><div style="overflow-x:auto;"><table style="width:100%;border-collapse:collapse;font-size:13px;">
+    <thead><tr style="color:var(--muted);font-size:11px;">${th('Dia')}${th('Meta', 1)}${th('Vendido', 1)}${th('Diferença', 1)}${th('Acumulado', 1)}${th('Pedidos', 1)}</tr></thead><tbody>${linhas}</tbody></table></div>
+    ${hoje >= NATAL_FIM ? '<div style="font-size:12px;color:var(--muted);margin-top:8px;">Na tabela, o dia 24 mostra todas as vendas; para a meta, valem só as feitas até as 12h.</div>' : ''}</div>`;
+}
+
 export function renderMetasHub() {
   if (!ehGerencia()) {
     return `<div class="card" style="text-align:center;padding:40px;">🔒 Só a gerência configura as metas.</div>`;
@@ -511,8 +593,8 @@ export function renderMetasHub() {
   const tab = S._metasTab || 'mes';
   const b = (k, l) => `<button type="button" class="tab ${tab === k ? 'active' : ''}" onclick="metasTab('${k}')">${l}</button>`;
   // Estrelas dos entregadores: no topo do Programa Estrelas, não no Dashboard (Marcia 28/out).
-  const corpo = tab === 'estrelas' ? renderCampanha() : tab === 'loja' ? renderMetaLoja() : tab === 'acomp' ? renderAcompanhamento() : renderMetasCanais();
-  return `<div class="tabs" style="margin-bottom:14px;">${b('mes', '📅 Metas do mês')}${b('loja', '🚦 Meta da loja')}${b('estrelas', '⭐ Programa Estrelas')}${b('acomp', '👥 Acompanhamento')}</div>${corpo}`;
+  const corpo = tab === 'estrelas' ? renderCampanha() : tab === 'loja' ? renderMetaLoja() : tab === 'natal' ? renderMetaNatal() : tab === 'acomp' ? renderAcompanhamento() : renderMetasCanais();
+  return `<div class="tabs" style="margin-bottom:14px;">${b('mes', '📅 Metas do mês')}${b('loja', '🚦 Meta da loja')}${b('natal', '🎄 Meta de Natal')}${b('estrelas', '⭐ Programa Estrelas')}${b('acomp', '👥 Acompanhamento')}</div>${corpo}`;
 }
 
 window.metasTab = (t) => { S._metasTab = t; if (t === 'loja') _lojaHoje = null; _render(); };
