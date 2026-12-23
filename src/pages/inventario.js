@@ -1,7 +1,7 @@
 // ── 🧾 INVENTÁRIO (contagem física do estoque) — Marcia 30/out/2026 ──
 // Gerência cria (data, unidade, responsáveis, categorias e/ou produtos).
-// Responsáveis imprimem a folha (contagem ÀS CEGAS: a folha não mostra o
-// saldo do sistema, salvo se a gerência liberar), contam e lançam aqui.
+// Responsáveis imprimem a folha (contagem ÀS CEGAS: nem a folha nem a tela
+// mostram o saldo do sistema; só a gerência vê), contam e lançam aqui.
 // Gerência revisa "No sistema × Contado × Diferença" e aplica no estoque.
 // A tela do inventário abre num painel próprio (fora do render do app) pra
 // não perder o que foi digitado num re-render.
@@ -20,6 +20,8 @@ function _equipe() {
   if (_colabsSrv === null) { _colabsSrv = []; GET('/collaborators').then(l => { _colabsSrv = Array.isArray(l) ? l : (l?.data || []); _rerender(); }).catch(() => {}); }
   return _colabsSrv;
 }
+// Gerência pelo CARGO (unidade "Todas" não conta) — só ela vê o previsto.
+const _ehGer = () => /gerente|admin/i.test(`${S.user?.role || ''} ${S.user?.cargo || ''}`);
 const _rerender = () => import('../main.js').then(m => m.render()).catch(() => {});
 const _br = (d) => String(d || '').split('-').reverse().join('/');
 const _hoje = () => new Date(Date.now() - 4 * 3600e3).toISOString().slice(0, 10);
@@ -40,7 +42,7 @@ export function renderInventariosTab() {
   if (_lista.erro) return `<div class="card" style="color:var(--red);">Não foi possível carregar os inventários. <button class="btn btn-ghost btn-sm" onclick="invRecarregar()">Tentar de novo</button></div>`;
   const inv = _lista.inventarios || [];
   return `
-  ${_lista.podeGerir ? `<div style="margin-bottom:12px;"><button class="btn btn-primary" onclick="invNovo()">➕ Novo inventário</button></div>` : ''}
+  ${_lista.podeGerir && _ehGer() ? `<div style="margin-bottom:12px;"><button class="btn btn-primary" onclick="invNovo()">➕ Novo inventário</button></div>` : ''}
   <div class="card">
     <div class="card-title">🧾 Inventários</div>
     <div style="font-size:12px;color:var(--muted);margin:-4px 0 10px;">A folha impressa sai <b>sem a quantidade do sistema</b> (contagem às cegas): quem conta escreve o que vê, e o sistema mostra a diferença depois.</div>
@@ -51,7 +53,7 @@ export function renderInventariosTab() {
           <div style="font-weight:800;font-size:14px;">${esc(i.titulo)}</div>
           <div style="font-size:12px;color:var(--muted);">${esc(UNIT_LABEL[i.unidade] || i.unidade)} · ${_br(i.data)} · ${esc((i.responsaveis || []).map(r => r.nome).join(', '))}</div>
           <div style="height:5px;background:#E2E8F0;border-radius:5px;margin-top:6px;max-width:320px;overflow:hidden;"><div style="height:100%;width:${i.resumo.total ? Math.round(i.resumo.contados * 100 / i.resumo.total) : 0}%;background:${i.resumo.contados === i.resumo.total ? '#16A34A' : '#2563EB'};"></div></div>
-          <div style="font-size:12px;margin-top:3px;">${i.resumo.contados}/${i.resumo.total} contados${_lista.podeGerir && i.resumo.contados ? ` · <b style="color:${i.resumo.comDiferenca ? '#B45309' : '#15803D'};">${i.resumo.comDiferenca} com diferença</b>` : ''}</div>
+          <div style="font-size:12px;margin-top:3px;">${i.resumo.contados}/${i.resumo.total} contados${_lista.podeGerir && _ehGer() && i.resumo.contados ? ` · <b style="color:${i.resumo.comDiferenca ? '#B45309' : '#15803D'};">${i.resumo.comDiferenca} com diferença</b>` : ''}</div>
         </div>
         ${_selo(i.status)}
         <button class="btn btn-primary btn-sm" onclick="invAbrir('${i._id}')">${i.status === 'aberto' && (i.souResponsavel || _lista.podeGerir) ? '📝 Abrir / contar' : '👁️ Abrir'}</button>
@@ -193,7 +195,7 @@ function _corpoNovo(n) {
       </div>`).join('')}
     </div>
     <label class="fl" style="margin-top:12px;display:block;">Recado para quem vai contar<textarea class="fi" rows="2" style="width:100%;" oninput="invCampo('obsGerencia',this.value)">${esc(n.obsGerencia)}</textarea></label>
-    <label style="font-size:12px;display:flex;gap:6px;align-items:flex-start;margin-top:8px;"><input type="checkbox" ${n.mostrarSistema ? 'checked' : ''} onchange="invCampo('mostrarSistema',this.checked)"/> <span>Mostrar a quantidade do sistema para quem conta. <span style="color:var(--muted);">Desmarcado é mais confiável: quem conta anota só o que vê.</span></span></label>`;
+    <div style="font-size:12px;color:var(--muted);margin-top:8px;">🙈 Quem conta não vê a quantidade do sistema, nem na tela nem na folha. Só a gerência vê.</div>`;
 }
 
 function _desenharNovo() {
@@ -230,7 +232,7 @@ const _atualizarAvancar = () => {
 
 window.invRecarregar = () => carregarInventarios(true);
 window.invNovo = () => {
-  _novo = { passo: 1, data: _hoje(), unidade: STOCK_UNITS[0], titulo: '', resp: [], buscaResp: '', sel: new Set(), busca: '', cat: '', sub: '', saldo: '', divisao: {}, obsGerencia: '', mostrarSistema: false };
+  _novo = { passo: 1, data: _hoje(), unidade: STOCK_UNITS[0], titulo: '', resp: [], buscaResp: '', sel: new Set(), busca: '', cat: '', sub: '', saldo: '', divisao: {}, obsGerencia: '' };
   // Catálogo pode não ter vindo ainda: garante antes de abrir a lista.
   if (!_prods().length) GET('/products?limit=2000').then(p => { if (Array.isArray(p) && p.length) { S.products = p; if (_novo) _desenharNovo(); } }).catch(() => {});
   _desenharNovo();
@@ -283,7 +285,7 @@ window.invCriar = async () => {
   if (!responsaveis.length) return toast('Escolha quem vai contar.', true);
   if (!n.sel.size) return toast('Escolha pelo menos um produto.', true);
   try {
-    const inv = await POST('/inventarios', { data: n.data, unidade: n.unidade, titulo: n.titulo, responsaveis, categorias: [], produtos: [...n.sel], divisao: n.divisao, obsGerencia: n.obsGerencia, mostrarSistema: !!n.mostrarSistema });
+    const inv = await POST('/inventarios', { data: n.data, unidade: n.unidade, titulo: n.titulo, responsaveis, categorias: [], produtos: [...n.sel], divisao: n.divisao, obsGerencia: n.obsGerencia });
     toast(`✅ Inventário criado com ${inv.itens?.length || 0} itens.`);
     _novo = null; _desenharNovo(); carregarInventarios(true);
   } catch (e) { toast('❌ ' + (e.message || 'Erro ao criar'), true); }
@@ -299,8 +301,8 @@ function desenharPainel() {
   const inv = _aberto; if (!inv) return;
   let el = document.getElementById('inv-painel');
   if (!el) { el = document.createElement('div'); el.id = 'inv-painel'; el.style.cssText = 'position:fixed;inset:0;z-index:8500;background:rgba(15,23,42,.55);display:flex;align-items:flex-start;justify-content:center;padding:12px;overflow-y:auto;'; document.body.appendChild(el); }
-  const ger = inv.podeGerir, editavel = inv.status === 'aberto' || (ger && inv.status === 'concluido');
-  const verSistema = ger || inv.mostrarSistema;
+  const ger = inv.podeGerir && _ehGer(), editavel = inv.status === 'aberto' || (ger && inv.status === 'concluido');
+  const verSistema = ger;
   const meuNome = _norm(S.user?.name || S.user?.nome);
   const temDivisao = inv.itens.some(i => i.responsavelNome);
   const padraoMeus = !ger && temDivisao && inv.itens.some(i => _norm(i.responsavelNome) === meuNome);
@@ -417,13 +419,12 @@ window.invCancelar = async () => {
   catch (e) { toast('❌ ' + (e.message || 'Erro'), true); }
 };
 
-// Folha pra imprimir e escrever à mão (sem o saldo do sistema, salvo se liberado).
+// Folha pra imprimir e escrever à mão (sempre sem o saldo do sistema).
 window.invImprimir = () => {
   const inv = _aberto; if (!inv) return;
-  const ver = inv.mostrarSistema && inv.itens.some(i => i.sistema !== undefined);
   const cats = [...new Set(inv.itens.map(i => i.categoria || 'Sem categoria'))];
   let n = 0;
-  const rows = cats.map(c => `<tr class="cat"><td colspan="${ver ? 5 : 4}">${esc(c)}</td></tr>` + inv.itens.filter(i => (i.categoria || 'Sem categoria') === c).map(i => `<tr><td class="n">${++n}</td><td>${esc(i.nome)}${i.responsavelNome ? ` <span style="color:#555;font-size:10px;">(${esc(i.responsavelNome)})</span>` : ''}</td>${ver ? `<td class="c">${i.sistema ?? ''}</td>` : ''}<td class="box"></td><td class="obs"></td></tr>`).join('')).join('');
+  const rows = cats.map(c => `<tr class="cat"><td colspan="4">${esc(c)}</td></tr>` + inv.itens.filter(i => (i.categoria || 'Sem categoria') === c).map(i => `<tr><td class="n">${++n}</td><td>${esc(i.nome)}${i.responsavelNome ? ` <span style="color:#555;font-size:10px;">(${esc(i.responsavelNome)})</span>` : ''}</td><td class="box"></td><td class="obs"></td></tr>`).join('')).join('');
   const w = window.open('', '_blank');
   if (!w) return toast('Libere os pop-ups do navegador para imprimir.', true);
   w.document.write(`<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>${esc(inv.titulo)}</title><style>
@@ -435,7 +436,7 @@ window.invImprimir = () => {
   </style></head><body>
     <h1>🧾 ${esc(inv.titulo)}</h1>
     <div class="info">Unidade: <b>${esc(UNIT_LABEL[inv.unidade] || inv.unidade)}</b> · Data: <b>${_br(inv.data)}</b> · Responsável(is): <b>${esc((inv.responsaveis || []).map(r => r.nome).join(', '))}</b>${inv.obsGerencia ? `<br>Obs.: ${esc(inv.obsGerencia)}` : ''}</div>
-    <table><thead><tr><th>#</th><th>Produto</th>${ver ? '<th>No sistema</th>' : ''}<th>Contado</th><th>Observações</th></tr></thead><tbody>${rows}</tbody></table>
+    <table><thead><tr><th>#</th><th>Produto</th><th>Contado</th><th>Observações</th></tr></thead><tbody>${rows}</tbody></table>
     <div class="ass"><div>Contado por</div><div>Conferido por</div><div>Data / hora</div></div>
     <button onclick="window.print()" style="margin-top:16px;padding:8px 14px;">🖨️ Imprimir</button>
     <script>setTimeout(()=>window.print(),300);<\/script>
