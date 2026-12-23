@@ -1,3 +1,4 @@
+import { fotosDoProduto, carregarFotosCombo } from '../utils/fotosCombo.js';
 import { formasDoPedido, somarPorForma } from '../utils/formasPagamento.js';
 import { S, BAIRROS_MANAUS, DELIVERY_FEES } from '../state.js';
 import { $c, $d, sc, ini, esc, fmtOrderNum, normalizePaymentStatus, PAY_STATUS_OPTIONS } from '../utils/formatters.js';
@@ -2138,7 +2139,7 @@ function _confirmarAlteracoesPedido(o, payload) {
 // Tirar, trocar ou adicionar fotos. Vão junto quando salvar o pedido.
 const _RE_FOTO_ITEM = /polar(oid|óide)|trilho/i;
 function _eoTemFotos(it) {
-  return _RE_FOTO_ITEM.test(String(it?.name || it?.nome || '')) || (Array.isArray(it?.userPhotos) && it.userPhotos.some(Boolean)) || !!it?._fotosOmitidas;
+  return fotosDoProduto(String(it?.product?._id || it?.product || '')) > 0 || _RE_FOTO_ITEM.test(String(it?.name || it?.nome || '')) || (Array.isArray(it?.userPhotos) && it.userPhotos.some(Boolean)) || !!it?._fotosOmitidas;
 }
 function _eoFotosHTML(o, i) {
   const it = (o.items || [])[i] || {};
@@ -2217,6 +2218,7 @@ window.eoFotoAdd = async (i) => {
 export async function showEditOrderModal(orderId){
   let o = S.orders.find(x=>x._id===orderId);
   if(!o) return toast('❌ Pedido não encontrado');
+  await Promise.race([carregarFotosCombo(), new Promise(r => setTimeout(r, 3000))]); // combo com fotos também mostra o quadro de anexar
 
   // Marcia (11/jun/2026): se o pedido foi carregado em modo LIGHT
   // (faltam campos como endereco completo, observacoes, etc), busca

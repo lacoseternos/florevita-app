@@ -2068,23 +2068,36 @@ function bindPageActions(){
     document.querySelectorAll('[data-dec]').forEach(b=>{const id=b.dataset.dec;b.onclick=()=>{PDV.cart=PDV.cart.map(i=>i.id===id?_resizePolaroidArr({...i,qty:i.qty-1},i.qty-1):i).filter(i=>i.qty>0);render();};});
     document.querySelectorAll('[data-inc]').forEach(b=>{const id=b.dataset.inc;b.onclick=()=>{PDV.cart=PDV.cart.map(i=>i.id===id?_resizePolaroidArr({...i,qty:i.qty+1},i.qty+1):i);render();};});
     // ── POLAROID: upload de foto / remocao / trocar ──
+    // Combos com fotos (Combo Apaixonado): a lista de quem leva foto chega à parte.
+    if (PDV.cart.length) import('./utils/fotosCombo.js').then(m => m.carregarFotosCombo()).then(novo => { if (novo && S.page === 'pdv') render(); }).catch(() => {});
     document.querySelectorAll('[data-pdv-polaroid-file]').forEach(input => {
       input.addEventListener('change', e => {
-        const file = e.target.files?.[0];
-        if (!file) return;
-        if (!file.type.startsWith('image/')) { toast('❌ Selecione uma imagem', true); return; }
-        if (file.size > 25 * 1024 * 1024) { toast('❌ Foto maior que 25MB', true); return; }
+        // Várias de uma vez (Marcia 23/dez): preenche os espaços vazios, a partir do tocado.
+        const todas = [...(e.target.files || [])];
+        const files = todas.filter(f => f.type.startsWith('image/') && f.size <= 25 * 1024 * 1024);
+        if (!todas.length) return;
+        if (!files.length) { toast('❌ Selecione imagens de até 25MB', true); return; }
         const id = input.dataset.pdvPolaroidFile;
-        const idx = Number(input.dataset.pdvPolaroidIdx || 0);
-        _fotoReduzida(file).then(foto => {
+        const idx = Math.max(0, Number(input.dataset.pdvPolaroidIdx || 0));
+        const alvo = PDV.cart.find(it => it.id === id);
+        if (!alvo) return;
+        const livres = _fotoArr(alvo).filter(f => !f).length;
+        Promise.all(files.slice(0, livres).map(f => _fotoReduzida(f).catch(() => ''))).then(lidas => {
+          const fotos = lidas.filter(Boolean);
+          let postas = 0;
           PDV.cart = PDV.cart.map(it => {
             if (it.id !== id) return it;
-            const arr = _fotoArr(it, idx);
-            arr[idx] = foto;
+            const arr = _fotoArr(it);
+            const ordem = arr.map((_, i) => (i + idx) % arr.length).filter(i => !arr[i]);
+            ordem.slice(0, fotos.length).forEach((pos, k) => { arr[pos] = fotos[k]; postas++; });
             return { ...it, userPhotos: arr };
           });
           render();
-        }).catch(err => toast('❌ ' + (err.message || 'Foto inválida'), true));
+          const ruins = todas.length - files.length + (lidas.length - fotos.length);
+          if (ruins) toast(`⚠️ ${ruins} arquivo(s) não abriram. Escolha outra foto.`, true);
+          else if (files.length > livres) toast(`⚠️ Cabiam ${livres}: usei as primeiras ${livres} de ${files.length} fotos`, true);
+          else if (postas > 1) toast(`📸 ${postas} fotos anexadas`);
+        });
       });
     });
     // Clique numa thumb ja preenchida = abre seletor pra trocar

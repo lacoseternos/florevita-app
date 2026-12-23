@@ -12,3 +12,26 @@ export function fotosDaDescricao(txt) {
   if (m) return _nFoto(m[1]) || 1;
   return /fotos? (estilo |no estilo )?polar/.test(t) ? 1 : 0;
 }
+
+// A lista de produtos do sistema vem SEM descrição (é leve), então o PDV não sabia
+// que o Combo Apaixonado leva fotos e o pedido 13753 saiu sem. Busca só as
+// descrições, 1x a cada 30 min, e guarda quantas fotos vão em cada produto. Marcia 23/dez.
+const _mapa = new Map();
+let _em = 0, _indo = null;
+export function carregarFotosCombo() {
+  if (_indo) return _indo;
+  if (Date.now() - _em < 30 * 60000) return Promise.resolve(false);
+  _indo = import('../services/api.js')
+    .then(({ GET }) => GET('/products?limit=2000&fields=descricao,description'))
+    .then((lista) => {
+      if (!Array.isArray(lista)) return false;
+      _mapa.clear();
+      for (const p of lista) { const n = fotosDaDescricao(p.descricao || p.description); if (n) _mapa.set(String(p._id), n); }
+      _em = Date.now();
+      return true;
+    })
+    .catch(() => { _em = Date.now() - 29 * 60000; return false; }) // tenta de novo em 1 min
+    .finally(() => { _indo = null; });
+  return _indo;
+}
+export const fotosDoProduto = (id) => _mapa.get(String(id || '')) || 0;

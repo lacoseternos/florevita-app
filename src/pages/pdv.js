@@ -1,6 +1,6 @@
 // ── PDV (Ponto de Venda) ─────────────────────────────────────
 import { podeOrcamento } from './orcamento.js';
-import { fotosDaDescricao } from '../utils/fotosCombo.js';
+import { fotosDaDescricao, fotosDoProduto, carregarFotosCombo } from '../utils/fotosCombo.js';
 import { S, PDV, DELIVERY_FEES, BAIRROS_MANAUS, resetPDV } from '../state.js';
 import { $c, emoji, esc, ini, productImgUrl } from '../utils/formatters.js';
 import { POST, PATCH, GET, DELETE } from '../services/api.js';
@@ -456,7 +456,7 @@ export function _pdvFotoInfo(item){
   const sku = String(item?.sku || item?.code || prod?.sku || prod?.code || '').toUpperCase();
   const isTrilho = /trilho/.test(nome);
   // Combo com Polaroid/trilho que não diz no nome (Combo Apaixonado): pela descrição.
-  const doCombo = /polar(oid|óide)|trilho/.test(nome) ? 0 : fotosDaDescricao(prod?.descricao || prod?.description || '');
+  const doCombo = /polar(oid|óide)|trilho/.test(nome) ? 0 : (fotosDaDescricao(prod?.descricao || prod?.description || '') || fotosDoProduto(baseId));
   const precisa = /polar(oid|óide)/.test(nome) || isTrilho || doCombo > 0;
   let porUni = 1;
   if (doCombo > 0) porUni = doCombo;
@@ -1583,6 +1583,10 @@ export function renderPDV(){
                 <span>\uD83D\uDCF8 Anexar ${fotosArr.length===1?'foto':'fotos'} ${_isTrilho?'do trilho':'da polaroid'} <span style="font-weight:600;color:#B45309;">(${fotosArr.filter(f=>!!f).length}/${fotosArr.length})</span></span>
                 ${allFilled ? `<span style="font-size:9.5px;color:#166534;background:#DCFCE7;padding:2px 8px;border-radius:5px;font-weight:700;">\u2713 Pronto</span>` : ''}
               </div>
+              ${fotosArr.length > 1 && !allFilled ? `<label style="cursor:pointer;display:block;text-align:center;background:#D97706;color:#fff;border-radius:6px;padding:7px 8px;font-size:11.5px;font-weight:800;margin-bottom:6px;">
+                \uD83D\uDCC1 Escolher ${fotosArr.some(Boolean) ? 'as que faltam' : `as ${fotosArr.length} fotos`} de uma vez
+                <input type="file" accept="image/*" multiple style="display:none;" data-pdv-polaroid-file="${it.id}" data-pdv-polaroid-idx="-1"/>
+              </label>` : ''}
               <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(58px,1fr));gap:5px;">
                 ${fotosArr.map((p, idx) => p ? `
                   <div style="position:relative;aspect-ratio:3/4;border-radius:5px;overflow:hidden;border:2px solid #D97706;">
@@ -1595,7 +1599,7 @@ export function renderPDV(){
                       <span style="font-size:14px;color:#D97706;font-weight:700;line-height:1;">\uFF0B</span>
                       <span style="font-size:8.5px;color:#92400E;font-weight:700;line-height:1.1;margin-top:1px;">Foto ${idx+1}</span>
                     </div>
-                    <input type="file" accept="image/*" style="display:none;" data-pdv-polaroid-file="${it.id}" data-pdv-polaroid-idx="${idx}"/>
+                    <input type="file" accept="image/*" ${fotosArr.length > 1 ? 'multiple' : ''} style="display:none;" data-pdv-polaroid-file="${it.id}" data-pdv-polaroid-idx="${idx}"/>
                   </label>
                 `).join('')}
               </div>
@@ -2575,6 +2579,8 @@ export async function _finalizePDV(opts = {}){
   { const br = (PDV.cart || []).filter(i => i.brindeFF).map(i => String(i.name || '').replace('\uD83C\uDF81 Brinde Flower Friday \u2014 ', ''));
     if (br.length) { const nota = '\uD83C\uDF81 BRINDE FLOWER FRIDAY: ' + br.join(' + '); if (!String(PDV.notes || '').includes('BRINDE FLOWER FRIDAY')) PDV.notes = PDV.notes ? PDV.notes + ' \u00B7 ' + nota : nota; } }
   // Polaroid / trilho: bloqueia se faltar foto (qty \u00D7 fotos por unidade)
+  // Combos com fotos: garante a lista antes de conferir (no máximo 4 s, pra não travar a venda).
+  await Promise.race([carregarFotosCombo(), new Promise(r => setTimeout(r, 4000))]);
   for (const it of PDV.cart) {
     const { precisa, porUni } = _pdvFotoInfo(it);
     if (precisa && !it.brindeFF) {
