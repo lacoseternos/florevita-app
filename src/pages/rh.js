@@ -150,6 +150,15 @@ function _escalaDe(colab) {
   out.datas = Object.fromEntries(Object.entries(e.datas || {}).map(([d, h]) => [d, _mm(h)]));
   return out;
 }
+// Entrada prevista na escala ('HH:MM') ou null (folga / sem escala). Usada na
+// conferência do ponto com a colaboradora.
+export function entradaPrevista(userId, data) {
+  const e = _escalaDe({ _id: userId });
+  if (!e) return null;
+  if (e.datas[data] != null) return _hhmm(e.datas[data]);
+  const w = new Date(data + 'T12:00:00').getDay();
+  return e.folgas.includes(w) ? null : _hhmm(e[w]);
+}
 function _entradaHabitual(diasTodos) {
   const porDow = {}, geral = {};
   for (const g of diasTodos) {

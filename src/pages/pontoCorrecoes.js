@@ -6,7 +6,8 @@
 import { S } from '../state.js';
 import { GET, POST, DELETE } from '../services/api.js';
 import { toast } from '../utils/helpers.js';
-import { manausDateStr } from '../services/serverClock.js';
+import { manausDateStr, manausTimeHM } from '../services/serverClock.js';
+import { pontosParaConferir, erroNoHorario } from '../utils/pontoConferencia.js';
 
 // Nomes claros pra não confundir "Saída" (fim do dia) com "Saída almoço"
 // (Marcia 15/dez: as meninas não entendiam qual batida estavam corrigindo).
@@ -320,6 +321,124 @@ function abrirRecusa(id) {
     </div>`);
 }
 
+// ── CONFERÊNCIA AO BATER (Marcia 24/dez/2026) ────────────────────────
+// Depois da saída: "esse horário está certo ou quer corrigir?". Na entrada,
+// confere os últimos dias (ex.: foi embora sem bater a saída). A correção vira
+// pedido normal, que a gerência aprova. O que ela confirmou não é perguntado de novo.
+const _CONF_KEY = 'fv_ponto_conferido';
+const _confLidos = () => { try { const l = JSON.parse(localStorage.getItem(_CONF_KEY) || '[]'); return Array.isArray(l) ? l : []; } catch { return []; } };
+function _confMarcar(chave) {
+  try { localStorage.setItem(_CONF_KEY, JSON.stringify([..._confLidos().filter(x => x !== chave), chave].slice(-120))); } catch (_) {}
+}
+let _conf = null; // { uid, date, rec, itens, opts }
+
+export async function conferirMeuPonto(opts = {}) {
+  const { meuId } = _papel();
+  if (!meuId) return;
+  await carregarCorrecoesPonto(true);
+  if (_papel().meuId !== meuId) return; // trocou de login enquanto carregava
+  const lidos = new Set(_confLidos());
+  const dias = opts.hoje ? [diaMenos(0)] : Array.from({ length: PRAZO_DIAS }, (_, i) => diaMenos(i + 1));
+  for (const date of dias) {
+    const rec = _meusRegistros().find(r => r.date === date);
+    if (!rec || (opts.hoje && !rec.saida)) continue;
+    const pedidos = (S._pontoCorr || []).filter(c => c.userId === meuId && (c.date === date || c.datePedida === date));
+    const itens = pontosParaConferir(rec, { diaEncerrado: !opts.hoje, entradaPrevista: opts.entradaPrevista?.(meuId, date) || null })
+      .filter(i => !lidos.has(`${meuId}|${date}|${i.id}`))
+      // Já pediu correção ou a gerência já mexeu nessa batida: não pergunta.
+      .filter(i => !i.campos.some(k => pedidos.some(c => c.campo === k || c.campoPedido === k) || (rec.correcoes || []).some(c => c.campo === k)));
+    if (!itens.length) continue;
+    // Não passa por cima de outra janela aberta (ex.: aviso do caixa).
+    for (let t = 0; S._modal && t < 60; t++) await new Promise(r => setTimeout(r, 500));
+    if (S._modal || _papel().meuId !== meuId) return;
+    _conf = { uid: meuId, date, rec, itens, opts };
+    _abrirConferencia();
+    return;
+  }
+}
+
+function _abrirConferencia() {
+  const { date, rec, itens } = _conf;
+  const quando = date === diaMenos(0) ? 'de hoje' : 'de ' + dataBR(date);
+  const btn = 'padding:10px 14px;font-weight:700;flex:1;';
+  _abrirModal(`
+    <div class="mo-h">
+      <div style="font-weight:700;font-size:16px;">🕐 Confira seu ponto ${quando}</div>
+    </div>
+    <div style="padding:16px;display:flex;flex-direction:column;gap:12px;">
+      ${itens.map(i => `
+      <div data-conf-item="${i.id}" data-resp="${i.falta ? 'corrigir' : ''}" style="border:1px solid var(--border);border-radius:var(--r);padding:12px;">
+        <div style="font-size:14px;font-weight:600;">${esc(i.texto)}</div>
+        ${i.falta ? '' : `<div style="display:flex;gap:8px;margin-top:10px;">
+          <button type="button" class="btn" data-pc="conf-sim" data-item="${i.id}" style="${btn}background:#fff;border:2px solid var(--border);">Sim, está certo</button>
+          <button type="button" class="btn" data-pc="conf-nao" data-item="${i.id}" style="${btn}background:#fff;border:2px solid var(--border);">Quero corrigir</button>
+        </div>`}
+        <div data-conf-form style="display:${i.falta ? 'flex' : 'none'};flex-direction:column;gap:8px;margin-top:10px;">
+          ${i.campos.map(k => `<label style="font-size:13px;display:flex;justify-content:space-between;align-items:center;gap:10px;">${labelCampo(k)}
+            <input type="time" class="fi" data-conf-campo="${k}" value="${esc(rec[k] || '')}" style="width:130px;"/></label>`).join('')}
+          <select class="fi" data-conf-motivo style="width:100%;">
+            <option value="">O que aconteceu?</option>
+            ${MOTIVOS.map(m => `<option>${m}</option>`).join('')}
+          </select>
+        </div>
+      </div>`).join('')}
+      <div style="font-size:12px;color:var(--muted);">Seu ponto já está registrado. Se corrigir algum horário, a gerência recebe o pedido para aprovar.</div>
+      <div style="display:flex;gap:10px;justify-content:flex-end;">
+        <button class="btn" data-pc="fechar" style="padding:10px 18px;background:var(--cream);border:1px solid var(--border);">Responder depois</button>
+        <button class="btn" data-pc="conf-enviar" style="padding:10px 18px;background:var(--leaf);color:#fff;font-weight:700;">Confirmar</button>
+      </div>
+    </div>`);
+}
+function _confResposta(id, resp) {
+  const el = document.querySelector(`[data-conf-item="${id}"]`);
+  if (!el) return;
+  el.dataset.resp = resp;
+  el.querySelector('[data-conf-form]').style.display = resp === 'corrigir' ? 'flex' : 'none';
+  el.querySelectorAll('button[data-item]').forEach(b => {
+    const on = (b.dataset.pc === 'conf-sim') === (resp === 'certo');
+    b.style.borderColor = on ? 'var(--leaf)' : 'var(--border)';
+    b.style.background = on ? '#ECFDF5' : '#fff';
+  });
+}
+// true = tudo respondido e enviado.
+async function _enviarConferencia() {
+  const { uid, date, rec, itens, opts } = _conf || {};
+  if (!uid || _papel().meuId !== uid) { _fecharModal(); return; }
+  // 1º valida tudo; só depois envia.
+  const envios = [];
+  for (const i of itens) {
+    const el = document.querySelector(`[data-conf-item="${i.id}"]`);
+    if (!el || el.dataset.feito) continue;
+    if (!el.dataset.resp) return toast('❌ Responda se o horário está certo ou se quer corrigir', true);
+    if (el.dataset.resp === 'certo') { envios.push({ i, el, novos: {} }); continue; }
+    const novos = {};
+    for (const inp of el.querySelectorAll('[data-conf-campo]')) {
+      const k = inp.dataset.confCampo;
+      if (inp.value && inp.value !== (rec[k] || '')) novos[k] = inp.value;
+    }
+    if (!Object.keys(novos).length) return toast('❌ Coloque o horário certo', true);
+    if (date === manausDateStr() && Object.values(novos).some(h => h > manausTimeHM())) return toast('❌ Esse horário ainda não chegou', true);
+    const erro = erroNoHorario(rec, novos);
+    if (erro) return toast('❌ ' + erro, true);
+    const motivo = el.querySelector('[data-conf-motivo]')?.value;
+    if (!motivo) return toast('❌ Escolha o que aconteceu', true);
+    envios.push({ i, el, novos, motivo });
+  }
+  let pediu = false;
+  for (const e of envios) {
+    for (const [campo, horaPedida] of Object.entries(e.novos)) {
+      try { await POST('/ponto/correcoes', { date, campo, horaPedida, motivoTipo: e.motivo, motivoTexto: 'Corrigido na conferência do ponto' }); }
+      catch (err) { if (!/já existe um pedido/i.test(err?.message || '')) throw err; } // reenvio: já foi
+      pediu = true;
+    }
+    _confMarcar(`${uid}|${date}|${e.i.id}`);
+    e.el.dataset.feito = '1';
+  }
+  toast(pediu ? '✅ Pedido enviado — a gerência vai analisar' : '✅ Obrigada! Ponto conferido');
+  _fecharModal();
+  if (!opts.hoje) setTimeout(() => conferirMeuPonto(opts).catch(() => {}), 600); // outro dia pendente
+}
+
 // Atualiza o registro do dia na tela com o que o servidor devolveu.
 function _aplicarRegistroLocal(reg) {
   if (!reg || !reg.userId || !reg.date) return;
@@ -339,6 +458,8 @@ async function _acao(btn) {
   if (a === 'fechar') return _fecharModal();
   if (a === 'pedir') return abrirPedidoCorrecao(btn.dataset.date, btn.dataset.campo);
   if (a === 'recusar') return abrirRecusa(id);
+  if (a === 'conf-sim') return _confResposta(btn.dataset.item, 'certo');
+  if (a === 'conf-nao') return _confResposta(btn.dataset.item, 'corrigir');
   if (a === 'data') {
     const h = document.getElementById('pc-date'); if (h) h.value = btn.dataset.date;
     const inp = document.getElementById('pc-hora'); if (inp) inp.value = '';
@@ -367,6 +488,8 @@ async function _acao(btn) {
       await POST('/ponto/correcoes', body);
       toast('✅ Pedido enviado — a gerência vai analisar');
       _fecharModal();
+    } else if (a === 'conf-enviar') {
+      await _enviarConferencia();
     } else if (a === 'cancelar') {
       if (!confirm('Cancelar este pedido de correção?')) return;
       await DELETE('/ponto/correcoes/' + id);

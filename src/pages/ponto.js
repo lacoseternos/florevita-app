@@ -6,8 +6,8 @@ import { toast } from '../utils/helpers.js';
 import { findColab, getColabs } from '../services/auth.js';
 import { minutosTrabalhados } from '../utils/ponto.js';
 import { rolec } from '../utils/formatters.js';
-import { problemasPorRegistro } from './rh.js';
-import { htmlMinhasCorrecoes, htmlPainelCorrecoes, celHoraPonto, podePedirCorrecao } from './pontoCorrecoes.js';
+import { problemasPorRegistro, entradaPrevista } from './rh.js';
+import { htmlMinhasCorrecoes, htmlPainelCorrecoes, celHoraPonto, podePedirCorrecao, conferirMeuPonto } from './pontoCorrecoes.js';
 
 // ── TIMEZONE MANAUS (UTC-4, sem horario de verao) ────────────
 // Delegado ao serverClock.js — que sincroniza com o servidor e
@@ -1511,6 +1511,8 @@ export function bindPontoEvents() {
 
       if (!today || !today.chegada) {
         await baterPonto('chegada', '☀️ Entrada');
+        // Ficou batida estranha ou sem saída nos últimos dias? Pergunta agora.
+        conferirMeuPonto({ entradaPrevista }).catch(() => {});
         // Caixa NÃO é mais associado ao ponto (Marcia jul/2026): a abertura
         // do caixa é independente — há um lembrete próprio a partir das 9h.
       } else if (today.saidaAlmoco && !today.voltaAlmoco) {
@@ -1563,6 +1565,8 @@ export function bindPontoEvents() {
         const liberado = await podeBaterSaida(S.user);
         if (!liberado) return; // caixa dela ainda aberto → não registra saída
         await baterPonto('saida', '🌙 Saída final');
+        // Saída já registrada: se alguma batida do dia ficou estranha, pergunta.
+        conferirMeuPonto({ hoje: true, entradaPrevista }).catch(() => {});
       } else {
         toast('Expediente já encerrado.');
       }
