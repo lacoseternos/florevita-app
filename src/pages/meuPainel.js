@@ -690,7 +690,7 @@ export function renderResumoTopo() {
 // 🌡️ Termômetro da meta geral (Marcia 29/out/2026): meta da loja do dia,
 // atualiza a cada 1 min enquanto o Meu Painel está aberto e toca a
 // musiquinha quando a luz sobe.
-let _lojaTermo = null, _lojaTermoAt = 0, _lojaTermoIv = null, _natal = null;
+let _lojaTermo = null, _lojaTermoAt = 0, _lojaTermoIv = null, _natal = null, _anoNovo = null;
 // 🎄 Meta Natal (Marcia 03/dez): % da meta agressiva acumulada até 24/12 12h — só %, sem R$.
 // Marcia 10/dez: mostra o % estimado pro dia e quanto falta.
 const _pctBR = (v) => (Math.round((Number(v) || 0) * 10) / 10).toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + '%';
@@ -718,12 +718,29 @@ function _natalHTML(n) {
     </div>`}
   </div>`;
 }
+// 🎆 Meta de Ano Novo (Marcia 24/dez): aparece abaixo da de Natal quando ela termina.
+function _anoNovoHTML(a) {
+  const hoje = new Date(Date.now() - 4 * 3600e3).toISOString().slice(0, 10);
+  if (!a || hoje >= '2027-01-01') return '';
+  const pct = Number(a.pct) || 0, rit = Math.min(100, Number(a.ritmoPct) || 0);
+  const txt = a.batida ? '🎉 Meta de Ano Novo batida!' : a.encerrada ? 'Meta encerrada' : hoje < '2026-12-28' ? 'Começa segunda, 28/12'
+    : pct >= rit ? `No ritmo ✅ — ${_pctBR(pct - rit)} acima do estimado de hoje` : `Faltam ${_pctBR(rit - pct)} pro estimado de hoje 💪`;
+  return `<div class="card" style="margin-bottom:14px;padding:14px 16px;border:1.5px solid #A5B4FC;background:#EEF2FF;">
+    <div style="display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap;">
+      <div><div style="font-size:13px;font-weight:900;color:#312E81;">🎆 Meta de Ano Novo</div>
+        <div style="font-size:11px;color:#64748B;">De 28/12 até 31/12 às 12h</div></div>
+      <div style="font-size:26px;font-weight:900;color:#312E81;">${_pctBR(pct)}</div>
+    </div>
+    <div style="height:12px;border-radius:8px;background:#DDE3F5;margin-top:8px;overflow:hidden;"><div style="height:100%;width:${Math.min(100, pct)}%;background:#4F46E5;border-radius:8px;"></div></div>
+    <div style="font-size:12px;font-weight:700;margin-top:6px;color:#312E81;">${txt}</div>
+  </div>`;
+}
 function _carregarTermometro() {
   _lojaTermoAt = Date.now();
   return GET('/comissoes/resumo-dia').then(r => {
     const l = r?.loja || null;
-    const mudou = JSON.stringify(l) !== JSON.stringify(_lojaTermo) || JSON.stringify(r?.metaNatal || null) !== JSON.stringify(_natal);
-    _lojaTermo = l; _natal = r?.metaNatal || null;
+    const mudou = JSON.stringify(l) !== JSON.stringify(_lojaTermo) || JSON.stringify(r?.metaNatal || null) !== JSON.stringify(_natal) || JSON.stringify(r?.metaAnoNovo || null) !== JSON.stringify(_anoNovo);
+    _lojaTermo = l; _natal = r?.metaNatal || null; _anoNovo = r?.metaAnoNovo || null;
     if (l?.status) checarSubidaNivel(l.status);
     if (mudou && S.page === 'meuPainel') import('../main.js').then(m => m.render()).catch(() => {});
   }).catch(() => {});
@@ -776,7 +793,7 @@ export function renderMeuPainel() {
 
   return `
 ${termometroHTML(_lojaTermo)}
-${_natalHTML(_natal)}
+${_anoNovoHTML(_anoNovo)}${_natalHTML(_natal)}
 ${_minhaMetaCache?.meta ? renderMinhaMeta(_minhaMetaCache.meta, nome) : `<div class="card" style="margin-bottom:14px;"><div style="font-family:'Playfair Display',serif;font-size:18px;color:#9F1239;">Olá, ${nome.split(' ')[0]} 🌹</div><div style="font-size:12px;color:var(--muted);">${cargo}</div></div>${renderMetasVenda(_metasVendaCache)}`}
 ${renderComparativoAtendimento(_campanhaCache?.ativa ? _campanhaCache.comparativo : null)}
 ${renderCampanhaColab(_campanhaCache)}
