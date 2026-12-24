@@ -59,7 +59,7 @@ async function salvarExtras(lista) {
 //   Jessica e Ana Paula: 2h fixas em toda quarta trabalhada.
 //   (Michele e Natasha tinham a quarta como folga até 19/dez — saíram da regra.)
 const _EXTRA_QUARTA = [
-  { id: '69de926b76458b65d2f60204', nome: 'Jessica', fixo: 2 },
+  { id: '69de926b76458b65d2f60204', nome: 'Jessica', fixo: 2, exceto: ['2026-12-23'] }, // 23/12: Marcia pediu pra não pagar
   { id: '69e988fb787b522b10cf95ab', nome: 'Ana Paula', fixo: 2 },
   // Michele e Natasha saíram daqui em 19/dez: a folga delas agora é segunda, não quarta.
 ];
@@ -72,7 +72,7 @@ function extrasAutomaticas(ini, fimS) {
     const c = colabs.find(x => [x._id, x.id, x.backendId].map(String).includes(q.id)) || { _id: q.id, name: q.nome };
     const dias = pontosColabPeriodo(c, pontos, new Date(ini + 'T00:00:00'), new Date(fimS + 'T23:59:59'));
     for (const g of dias) {
-      if (new Date(g.data + 'T12:00:00').getDay() !== 3 || !g.entrada) continue;
+      if (new Date(g.data + 'T12:00:00').getDay() !== 3 || !g.entrada || q.exceto?.includes(g.data)) continue;
       const completo = !!(g.entrada && g.saida);
       const horas = q.fixo != null ? q.fixo : (completo ? Math.round(minutosTrabalhados(g) / 15) / 4 : 0);
       out.push({ id: 'auto_' + q.id + '_' + g.data, auto: true, colabKey: _colabKey(c), colabNome: c.name || q.nome, data: g.data, horas,
