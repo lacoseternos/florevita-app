@@ -298,13 +298,6 @@ body.sin-estrela  #sin-badge{border-color:var(--gold);box-shadow:0 0 2.6vh rgba(
 .kpi span{font-size:1.5vh;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.3vh;margin-top:.7vh;}
 .kpi.atraso.on{border-color:#F0527A;animation:sinBlink 1.1s steps(2,end) infinite;}
 .kpi.atraso.on b{color:#FF5C85;}
-/* 🎄 Meta Natal (Marcia 03/dez): só a %, sem R$ */
-.kpi.natal{flex:1.6;border-color:rgba(246,215,133,.45);background:linear-gradient(135deg,rgba(22,101,52,.35),var(--panel));}
-.kpi.natal b{color:#F6D785;}
-.kpi.natal .n-bar{width:92%;height:1.1vh;border-radius:1vh;background:rgba(255,255,255,.12);margin-top:.8vh;position:relative;overflow:hidden;}
-.kpi.natal .n-fill{position:absolute;left:0;top:0;bottom:0;border-radius:1vh;background:linear-gradient(90deg,#22C55E,#F6D785);}
-.kpi.natal .n-ritmo{position:absolute;top:-.2vh;bottom:-.2vh;width:.35vh;background:#fff;opacity:.85;}
-.kpi.natal.batida{border-color:#22C55E;}
 @keyframes sinBlink{0%,100%{box-shadow:0 0 0 0 rgba(240,47,80,.5);background:var(--panel);}50%{box-shadow:0 0 0 .8vh rgba(240,47,80,0);background:#3A1426;}}
 .sin-fall{position:fixed;top:-40px;z-index:40;pointer-events:none;font-size:3vh;animation:sinFall linear forwards;}
 @keyframes sinFall{to{transform:translateY(108vh) rotate(360deg);opacity:.15;}}
@@ -371,7 +364,6 @@ body.sin-estrela  #sin-badge{border-color:var(--gold);box-shadow:0 0 2.6vh rgba(
     <div class="kpi"><b id="k-entr">0</b><span>Entregues</span></div>
     <div class="kpi"><b id="k-ticket">R$ 0</b><span>Ticket médio</span></div>
     <div class="kpi atraso" id="k-atraso-box"><b id="k-atraso">0</b><span>Atrasados</span></div>
-    <div class="kpi natal" id="k-natal-box" style="display:none;" title="Meta agressiva acumulada até 24/12 às 12h — batendo, fechamos 26/12 e 02/01"><b id="k-natal">0%</b><div class="n-bar"><div class="n-fill" id="k-natal-fill"></div><div class="n-ritmo" id="k-natal-ritmo"></div></div><span id="k-natal-txt">🎄 Meta p/ fechar 26/12 e 02/01</span></div>
   </div>
 
   <!-- 🌡️ Termômetro da meta geral, todos os canais (sem valores) -->
@@ -823,8 +815,6 @@ async function _mostrarSoEstrelas(estrelasP, duracaoMs = 30000){
 }
 
 async function _showTopPerformersCelebration(){
-  // Não passa por cima da festa da meta de Natal.
-  for(let i=0;i<90&&document.getElementById('festa-natal');i++) await new Promise(r=>setTimeout(r,1000));
   try {
     // ── FONTE ÚNICA: resumo-dia do backend ──────────────────────
     // Marcia (30/jul/2026): a TV DEVE bater EXATAMENTE com o Meu Painel e o
@@ -1050,8 +1040,6 @@ function startPanel(){
       setTimeout(() => _mostrarSoEstrelas(fetch(API+'/campanha/ranking-tv', { headers:{ 'Authorization':'Bearer '+token }, cache:'no-store' })
         .then(r => r.ok ? r.json() : null).catch(() => null)), 1500);
     }
-    // ?preview=natal — mostra a festa da meta de Natal na hora, sem marcar como vista.
-    if (params.get('preview') === 'natal') setTimeout(() => festaNatal(true), 1500);
     if (params.get('preview') === 'parabens') {
       console.log('[TV PREVIEW] Aguardando dados pra disparar parabens…');
       let _previewTries = 0;
@@ -1083,59 +1071,8 @@ async function loadLoja(){
   if (Date.now() - _lojaAt < 25000) return; _lojaAt = Date.now();
   try {
     const r = await fetch(API+'/comissoes/resumo-dia', { headers:{'Authorization':'Bearer '+token}, cache:'no-store' });
-    if (r.ok) { const d = await r.json(); window._loja = d.loja || null; try { renderNatal(d.metaNatal); } catch(_){} }
+    if (r.ok) { const d = await r.json(); window._loja = d.loja || null; }
   } catch(_){}
-}
-// 🎄 Meta Natal: % da meta agressiva acumulada até 24/12 12h (sem R$). A marquinha
-// branca é a meta acumulada até hoje (igual ao relatório de Metas).
-function renderNatal(n){
-  const box=document.getElementById('k-natal-box'); if(!box) return;
-  if(!n){ box.style.display='none'; return; }
-  // Bateu: festa de 1 min (uma vez por TV, só no dia 24/12).
-  if(n.batida && !_festaNatalVista() && _diaManausTV()==='2026-12-24'){ festaNatal(); }
-  box.style.display='';
-  const pct=Number(n.pct)||0;
-  document.getElementById('k-natal').textContent=pct.toLocaleString('pt-BR',{maximumFractionDigits:1})+'%';
-  document.getElementById('k-natal-fill').style.width=Math.min(100,pct)+'%';
-  const rt=document.getElementById('k-natal-ritmo'); rt.style.left=Math.min(100,Number(n.ritmoPct)||0)+'%'; rt.style.display=n.encerrada?'none':'';
-  box.classList.toggle('batida',!!n.batida);
-  // Marcia 10/dez: % estimado até hoje e quanto falta pra ele.
-  const rit=Math.min(100,Number(n.ritmoPct)||0), f=(v)=>(Math.round(v*10)/10).toLocaleString('pt-BR',{maximumFractionDigits:1})+'%';
-  document.getElementById('k-natal-txt').textContent = n.batida ? '🎉 Meta batida! Fechamos 26/12 e 02/01' : n.encerrada ? '🎄 Meta até 24/12 12h encerrada'
-    : '🎄 Fechar 26/12 e 02/01 · estimado hoje ' + f(rit) + (pct>=rit ? ' · ✅ ' + f(pct-rit) + ' acima' : ' · faltam ' + f(rit-pct));
-}
-function _diaManausTV(){ return new Date(Date.now()-4*3600e3).toISOString().slice(0,10); }
-// 🎄 Festa da meta de Natal: 1 min (4 cenas de 15 s).
-function _festaNatalVista(){ try{ return localStorage.getItem('fv_festa_natal_2026')==='1'; }catch(_){ return !!window._festaNatalOk; } }
-const _JINGLE_BELLS=[[659,.25],[659,.25],[659,.5],[659,.25],[659,.25],[659,.5],[659,.25],[784,.25],[523,.38],[587,.12],[659,1],[698,.25],[698,.25],[698,.38],[698,.12],[698,.25],[659,.25],[659,.25],[659,.12],[659,.12],[659,.25],[587,.25],[587,.25],[659,.25],[587,.5],[784,.5]];
-function festaNatal(teste){
-  if(document.getElementById('festa-natal')||document.getElementById('congrats-overlay')) return;
-  if(!teste){ window._festaNatalOk=true; try{ localStorage.setItem('fv_festa_natal_2026','1'); }catch(_){} }
-  const el=document.createElement('div'); el.id='festa-natal';
-  el.innerHTML=`<style>
-    #festa-natal{position:fixed;inset:0;z-index:99999;overflow:hidden;color:#fff;text-align:center;font-family:'Manrope',sans-serif;background:radial-gradient(circle at 50% 35%,#1B7A43,#0B4425 55%,#052414);transition:background 1s;}
-    #festa-natal .fc{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2.4vh;padding:4vh 6vw;opacity:0;transform:scale(.94);transition:opacity .7s,transform .7s;z-index:2;}
-    #festa-natal .fc.on{opacity:1;transform:none;}
-    #festa-natal .e{font-size:18vh;line-height:1;animation:fnPulo 1.6s ease-in-out infinite;}
-    #festa-natal .t{font-family:'Playfair Display',serif;font-weight:900;font-size:10vh;line-height:1.05;text-shadow:0 .6vh 2vh rgba(0,0,0,.4);}
-    #festa-natal .g{color:#F6D785;} #festa-natal .s{font-size:4vh;font-weight:700;line-height:1.35;max-width:82vw;}
-    #festa-natal .d{display:flex;gap:4vh;} #festa-natal .d div{background:#fff;color:#0B4425;border-radius:2.4vh;padding:2.4vh 5vh;font-size:7vh;font-weight:900;line-height:1.1;} #festa-natal .d small{display:block;font-size:2.6vh;font-weight:700;color:#5B6B61;}
-    #festa-natal .q{position:absolute;top:-8vh;z-index:1;animation:fnCai linear forwards;}
-    @keyframes fnPulo{50%{transform:translateY(-2vh) scale(1.05);}} @keyframes fnCai{to{transform:translateY(118vh) rotate(420deg);}}
-    @media (prefers-reduced-motion:reduce){#festa-natal .e{animation:none;}}
-  </style>
-  <div class="fc"><div class="e">🎄</div><div class="t">META DE NATAL<br><span class="g">BATIDA! 🎉</span></div><div class="s">Vocês conseguiram!</div></div>
-  <div class="fc"><div class="e">🏆</div><div class="t">Parabéns, <span class="g">equipe!</span></div><div class="s">Cada atendimento, cada buquê e cada entrega de dezembro fez parte desta conquista.</div></div>
-  <div class="fc"><div class="e">🎁</div><div class="t"><span class="g">Folga conquistada!</span></div><div class="d"><div>26/12<small>sábado</small></div><div>02/01<small>sábado</small></div></div><div class="s">Aproveitem para descansar com a família.</div></div>
-  <div class="fc"><div class="e">🌹</div><div class="t">Feliz Natal!</div><div class="s">Que Deus abençoe cada um de vocês e suas famílias.<br><span class="g">Floricultura Laços Eternos</span></div></div>`;
-  document.body.appendChild(el);
-  const cenas=[...el.querySelectorAll('.fc')], T=[0,15000,30000,45000];
-  T.forEach((ms,i)=>setTimeout(()=>{ if(!el.isConnected) return; cenas.forEach((c,j)=>c.classList.toggle('on',i===j)); }, ms+30));
-  const musica=()=>{ if(el.isConnected) playJingle(_JINGLE_BELLS); };
-  [0,15000,30000,45000].forEach(ms=>setTimeout(musica,ms+300));
-  const chuva=setInterval(()=>{ const q=document.createElement('div'); q.className='q'; const L=['🎉','❄️','⭐','🌹','🎊','🎄']; q.textContent=L[Math.floor(Math.random()*L.length)];
-    q.style.cssText='left:'+(Math.random()*98)+'vw;font-size:'+(3+Math.random()*4)+'vh;animation-duration:'+(4+Math.random()*3)+'s;'; el.appendChild(q); setTimeout(()=>q.remove(),7200); },260);
-  setTimeout(()=>{ clearInterval(chuva); el.remove(); _lojaAt=0; loadLoja(); },60000);
 }
 async function fetchAll(){
   loadLoja();
@@ -2091,7 +2028,7 @@ async function _checarVersaoTV(){
     let h = 0; for (let i = 0; i < t.length; i++) h = (h * 31 + t.charCodeAt(i)) | 0;
     const assinatura = t.length + ':' + h;
     if (_tvVersao === null) { _tvVersao = assinatura; return; }
-    if (assinatura !== _tvVersao && !document.getElementById('congrats-overlay') && !document.getElementById('festa-natal')) location.reload();
+    if (assinatura !== _tvVersao && !document.getElementById('congrats-overlay')) location.reload();
   } catch(_){}
 }
 _checarVersaoTV();
