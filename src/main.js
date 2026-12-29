@@ -86,7 +86,7 @@ import { renderUsuarios, showNewUserModal, showEditUserModal, saveUser, deleteUs
 import { renderColaboradores, showColabModal, deleteColab, syncColabToBackend, syncAllColabs } from './pages/colaboradores.js';
 import { renderMetasHub } from './pages/metasCanais.js';
 import { renderWhatsApp, bindWhatsAppEvents } from './pages/whatsapp.js';
-import { printCard, printComanda, viewComanda, printLabel } from './pages/impressao.js';
+import { printCard, printCardsBatch, printComanda, printComandasBatch, viewComanda, printLabel } from './pages/impressao.js';
 import { renderBackup, startAutoBackup, doAutoBackup, downloadBackup, restoreBackup } from './pages/backup.js';
 import { renderConfig, bindConfigActions } from './pages/config.js';
 import { renderAuditLogs, bindAuditLogsEvents } from './pages/auditLogs.js';
@@ -1322,11 +1322,18 @@ function bindPageActions(){
       });
     });
 
-    // Bulk print
+    // Impressão em massa: na ordem em que aparecem na lista
+    const idsNaOrdem = ()=>{
+      const tela = [...document.querySelectorAll('[data-check-order]')].map(c=>c.dataset.checkOrder).filter(id=>selectedOrders.includes(id));
+      return [...new Set([...tela, ...selectedOrders])];
+    };
     document.getElementById('btn-dash-print')?.addEventListener('click', async ()=>{
-      if(!selectedOrders.length){ toast('Selecione pedidos para imprimir'); return; }
-      for(const id of selectedOrders){ await printComanda(id); }
-      toast(selectedOrders.length+' comanda(s) enviada(s) para impress\u00e3o');
+      if(!selectedOrders.length){ toast('Selecione os pedidos na lista para imprimir as comandas'); return; }
+      await printComandasBatch(idsNaOrdem());
+    });
+    document.getElementById('btn-dash-print-cards')?.addEventListener('click', async ()=>{
+      if(!selectedOrders.length){ toast('Selecione os pedidos na lista para imprimir os cart\u00f5es'); return; }
+      await printCardsBatch(idsNaOrdem());
     });
 
     // Bulk confirm delivery

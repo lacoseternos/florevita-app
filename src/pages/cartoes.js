@@ -508,6 +508,58 @@ export async function syncCartoesConfigFromBackend() {
 // memoria (sem flash de defaults).
 try { syncCartoesConfigFromBackend(); } catch(_) {}
 
+// ── IMAGEM DO ESPAÇO EM BRANCO ("Como cuidar das minhas flores") ──
+// Trocada pelo admin em Cartões › Configurações; vale pra todos os computadores.
+const DICAS_KEY = '_imagemDicas';
+export function imagemPreenchimento() {
+  return _getConfigFormato(DICAS_KEY)?.img || (window.location.origin + '/cartao-dicas.jpg');
+}
+function _cardImagemDicas() {
+  const nova = !!_getConfigFormato(DICAS_KEY)?.img;
+  return `<div class="card" style="margin-bottom:14px;">
+    <div class="card-title">🌷 Imagem do espaço em branco</div>
+    <div style="display:flex;gap:16px;align-items:center;flex-wrap:wrap;">
+      <img src="${imagemPreenchimento()}" alt="Imagem atual" style="width:238px;height:168px;object-fit:cover;border:1px solid var(--border);border-radius:8px;background:#fff;"/>
+      <div style="flex:1;min-width:220px;font-size:12.5px;color:#475569;line-height:1.5;">
+        Sai ao lado do cartão horizontal quando sobra espaço na linha.<br/>
+        Tamanho impresso: <b>9,5 × 6,7 cm</b>, deitada. O que passar dessa proporção é cortado nas bordas, como na prévia ao lado.
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;">
+          <label class="btn btn-primary btn-sm" style="cursor:pointer;">🖼️ Trocar imagem<input type="file" id="cart-dicas-file" accept="image/*" style="display:none;"/></label>
+          ${nova ? '<button type="button" class="btn btn-ghost btn-sm" id="cart-dicas-reset">Voltar à original</button>' : ''}
+        </div>
+      </div>
+    </div>
+  </div>`;
+}
+function _bindImagemDicas(render) {
+  const salvar = async (cfg, msg) => {
+    try { await _saveConfigFormato(DICAS_KEY, cfg); toast(msg); } catch (_) { _lastSyncAt = 0; }
+    render();
+  };
+  document.getElementById('cart-dicas-file')?.addEventListener('change', async (e) => {
+    const f = e.target.files?.[0];
+    if (!f) return;
+    try {
+      const url = URL.createObjectURL(f);
+      const im = new Image();
+      await new Promise((ok, no) => { im.onload = ok; im.onerror = no; im.src = url; });
+      // 1.600 px bastam pra 9,5 cm em 300 dpi com folga; fundo branco se for PNG transparente.
+      const k = Math.min(1, 1600 / Math.max(im.naturalWidth, im.naturalHeight));
+      const cv = document.createElement('canvas');
+      cv.width = Math.round(im.naturalWidth * k); cv.height = Math.round(im.naturalHeight * k);
+      const cx = cv.getContext('2d');
+      cx.fillStyle = '#fff'; cx.fillRect(0, 0, cv.width, cv.height);
+      cx.drawImage(im, 0, 0, cv.width, cv.height);
+      URL.revokeObjectURL(url);
+      toast('⏳ Salvando a imagem…');
+      await salvar({ img: cv.toDataURL('image/jpeg', 0.92) }, '✅ Imagem trocada. Já vale nos próximos cartões.');
+    } catch (_) { toast('❌ Não consegui abrir essa imagem. Use JPG ou PNG.', true); }
+  });
+  document.getElementById('cart-dicas-reset')?.addEventListener('click', () => {
+    if (confirm('Voltar para a imagem original?')) salvar({ img: '' }, '✅ Voltou a imagem original.');
+  });
+}
+
 function _resolveConfig(formatoId, custom) {
   return custom || _getConfigFormato(formatoId) || _getDefaultConfig(formatoId);
 }
@@ -1471,6 +1523,7 @@ function renderTabConfigs() {
   return `
 <div style="display:grid;grid-template-columns:1fr 400px;gap:18px;align-items:start;">
   <div>
+    ${_cardImagemDicas()}
     <!-- Selector de formato -->
     <div class="card" style="margin-bottom:14px;">
       <div style="font-weight:700;margin-bottom:10px;display:flex;align-items:center;gap:8px;">⚙️ Personalizar formato</div>
@@ -2008,6 +2061,7 @@ export function bindCartoesEvents() {
 // ── BIND DA ABA CONFIGURACOES ────────────────────────────────
 function bindConfigsEvents(render) {
   if (!_isAdmin()) return;
+  _bindImagemDicas(render);
 
   document.querySelectorAll('[data-cart-cfg-formato]').forEach(b => {
     b.onclick = () => { S._cartCfgFormato = b.dataset.cartCfgFormato; render(); };
@@ -2281,8 +2335,7 @@ export function imprimirCartoes(lista, opts = {}) {
       if (!usaImg) imgFill = 0;
       const restVazio = vazios - imgFill;
 
-      const _imgBase = window.location.origin;
-      const imgEl = `<div style="width:${formato.w}mm;height:${formato.h}mm;overflow:hidden;display:flex;align-items:center;justify-content:center;"><img src="${_imgBase}/cartao-dicas.jpg" alt="" style="width:100%;height:100%;object-fit:cover;display:block;" onerror="this.style.display='none'"/></div>`;
+      const imgEl = `<div style="width:${formato.w}mm;height:${formato.h}mm;overflow:hidden;display:flex;align-items:center;justify-content:center;"><img src="${imagemPreenchimento()}" alt="" style="width:100%;height:100%;object-fit:cover;display:block;" onerror="this.style.display='none'"/></div>`;
       const emptyEl = `<div style="width:${formato.w}mm;height:${formato.h}mm;"></div>`;
       const vaziosHtml = Array(imgFill).fill(imgEl).join('') + Array(Math.max(0, restVazio)).fill(emptyEl).join('');
       folhasHtml.push(`
@@ -2440,6 +2493,11 @@ export function imprimirCartoes(lista, opts = {}) {
 // (gera confusao com a mensagem). Por isso passa hideDePara:true,
 // que faz o renderUmCartao ignorar cfg.showDePara so nesta impressao.
 // O template salvo nao eh alterado.
+export async function prepararCartoes() {
+  // Garante o modelo e a imagem mais novos antes de imprimir (sem travar se a rede demorar).
+  await Promise.race([syncCartoesConfigFromBackend(), new Promise(ok => setTimeout(ok, 2500))]).catch(() => {});
+}
+
 export function imprimirCartoesDePedidos(pedidos, origemLabel = 'Datas Comemorativas') {
   const comMsg = (pedidos || []).filter(o => o.cardBlank || (o.cardMessage && String(o.cardMessage).trim()) || _cartoesExtrasParaImprimir(o, null).length);
   if (comMsg.length === 0) {
@@ -2468,6 +2526,18 @@ export function imprimirCartoesDePedidos(pedidos, origemLabel = 'Datas Comemorat
   imprimirCartoes(lista, { origem: origemLabel });
 }
 
+// Vários pedidos (Dashboard, Marcia 29/dez): junta os do mesmo formato pra
+// aproveitar a folha — 8 horizontais, 2 médios ou 1 A4 inteiro por folha.
+export function imprimirCartoesEmMassa(pedidos) {
+  const sem = [], lista = [];
+  (pedidos || []).forEach(o => { const c = _cartoesDoPedido(o); if (c.length) lista.push(...c); else sem.push(o.orderNumber || o.numero || ''); });
+  if (!lista.length) return toast('❌ Nenhum dos pedidos selecionados tem mensagem de cartão', true);
+  const ordem = ['horizontal', 'medio', 'a4'];
+  lista.sort((a, b) => ordem.indexOf(a.formatoId) - ordem.indexOf(b.formatoId));
+  imprimirCartoes(lista, { origem: `Dashboard — ${pedidos.length} pedido(s)` });
+  if (sem.length) toast(`⚠️ Sem mensagem de cartão, não saíram: ${sem.join(', ')}`, true);
+}
+
 // ── 💌 CARTÃO DE UM PEDIDO NO MODELO CERTO (Marcia 10/dez/2026) ──────────
 // Botão 💌 do Dashboard/Expedição: escolhe o formato pelos itens do pedido.
 //   Pergaminho no carrinho  → A4 inteiro (tamanho do pergaminho)
@@ -2479,17 +2549,20 @@ export function formatoCartaoDoPedido(o) {
   if (/cart[aã]o\s+m[eé]dio/i.test(nomes)) return 'medio';
   return 'horizontal';
 }
-export function imprimirCartaoDoPedido(o) {
-  if (!o) return toast('❌ Pedido não encontrado', true);
+function _cartoesDoPedido(o) {
   const formatoId = formatoCartaoDoPedido(o);
   const temPrincipal = o.cardBlank || String(o.cardMessage || '').trim() || _temCardDePara(o);
-  const lista = [...(temPrincipal ? [{
+  return [...(temPrincipal ? [{
     msg: _msgComDePara(o, formatoId),
     formatoId,
     pedido: o.orderNumber || o.numero || '',
     para: '', de: '',
     orderCode: o.orderNumber || o.numero || String(o._id || '').slice(-4),
   }] : []), ..._cartoesExtrasParaImprimir(o, formatoId)];
+}
+export function imprimirCartaoDoPedido(o) {
+  if (!o) return toast('❌ Pedido não encontrado', true);
+  const lista = _cartoesDoPedido(o);
   if (!lista.length) return toast('❌ Esse pedido não tem mensagem de cartão', true);
   imprimirCartoes(lista, { origem: 'Pedido ' + (o.orderNumber || '') });
 }

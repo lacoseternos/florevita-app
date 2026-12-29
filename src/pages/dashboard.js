@@ -724,7 +724,10 @@ ${renderResumoTopo()}
   <!-- Action bar with bulk buttons -->
   <div style="display:flex;align-items:center;gap:10px;margin-bottom:12px;flex-wrap:wrap;">
     <button id="btn-dash-print" style="background:#059669;color:#fff;border:none;border-radius:8px;padding:6px 14px;font-size:12px;font-weight:600;cursor:pointer;display:flex;align-items:center;gap:4px;">
-      &#128424;&#65039; Imprimir
+      &#128424;&#65039; Imprimir comandas
+    </button>
+    <button id="btn-dash-print-cards" style="background:#9F1239;color:#fff;border:none;border-radius:8px;padding:6px 14px;font-size:12px;font-weight:600;cursor:pointer;display:flex;align-items:center;gap:4px;">
+      &#128140; Imprimir cart\u00f5es
     </button>
     <button id="btn-dash-confirm" style="background:#059669;color:#fff;border:none;border-radius:8px;padding:6px 14px;font-size:12px;font-weight:600;cursor:pointer;display:flex;align-items:center;gap:4px;">
       &#9989; Confirmar Entrega

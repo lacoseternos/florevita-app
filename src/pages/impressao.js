@@ -1,5 +1,6 @@
 import { previsaoEntregaSite, previsaoRetirada, ehRetirada } from '../utils/previsaoEntrega.js';
 import { valorFalta } from '../utils/valorFalta.js';
+import { cssComanda, ajustarComandas, MARGEM_COMANDA_MM } from '../utils/comandaPagina.js';
 import { S, API } from '../state.js';
 import { $c } from '../utils/formatters.js';
 import { GET, PUT } from '../services/api.js';
@@ -37,7 +38,14 @@ export async function printCard(orderId){
   const o = S.orders.find(x=>x._id===orderId);
   if(!o) return toast('❌ Pedido não encontrado');
   const m = await import('./cartoes.js');
+  await m.prepararCartoes();
   return m.imprimirCartaoDoPedido(o);
+}
+// Vários pedidos de uma vez (Dashboard). Marcia 29/dez.
+export async function printCardsBatch(orderIds){
+  const m = await import('./cartoes.js');
+  await m.prepararCartoes();
+  return m.imprimirCartoesEmMassa(orderIds.map(id => S.orders.find(x => x._id === id)).filter(Boolean));
 }
 // Modelo antigo (rosa) — não é mais usado pelos botões.
 export function printCardAntigo(orderId){
@@ -163,8 +171,6 @@ export async function printComanda(orderId){
 export async function printComandaSilent(orderId, opts){
   try {
     await ensureProductImagesForOrder(orderId);
-    const res = _printComandaInternal(orderId, { returnHtml: true });
-    if (!res || !res.htmlDoc) return false;
 
     // Margem de seguranca (mm) + proporcao (%) configuraveis por PC no pop-up
     // da impressao automatica. Se nao vierem por opts, le a config salva.
@@ -181,16 +187,11 @@ export async function printComandaSilent(orderId, opts){
     marginMm = Math.min(Math.max(parseFloat(marginMm) || 0, 0), 15);
     scale    = Math.min(Math.max(parseInt(scale) || 100, 70), 110);
 
-    // "Fixa" o formato pra impressao SILENCIOSA (kiosk nao abre dialogo pra
-    // escolher): A4 retrato + margem de seguranca (evita a impressora cortar
-    // nas bordas) e cores garantidas (cabecalho colorido sai mesmo sem o
-    // "graficos de fundo" marcado). A proporcao (<100%) encolhe o conteudo
-    // pra caber. As 2 vias usam 50vh cada -> continuam alinhadas com margem.
-    const _zoomCss = scale !== 100 ? `html{zoom:${(scale/100).toFixed(3)};}` : '';
-    const _hardCss = `<style>@page{size:A4 portrait;margin:${marginMm}mm;}html,body{-webkit-print-color-adjust:exact;print-color-adjust:exact;}${_zoomCss}</style>`;
-    const htmlDoc = res.htmlDoc.includes('</head>')
-      ? res.htmlDoc.replace('</head>', _hardCss + '</head>')
-      : _hardCss + res.htmlDoc;
+    // A margem do computador vale se for maior que a padrão da comanda; a
+    // proporção é o tamanho máximo (diminui sozinha se não couber na folha).
+    const res = _printComandaInternal(orderId, { returnHtml: true, margemMm: Math.max(marginMm, MARGEM_COMANDA_MM) });
+    if (!res || !res.htmlDoc) return false;
+    const htmlDoc = res.htmlDoc;
 
     // iframe oculto (remove antigos pra nao acumular)
     document.querySelectorAll('iframe[data-autoprint-comanda]').forEach(el => el.remove());
@@ -203,6 +204,7 @@ export async function printComandaSilent(orderId, opts){
         const w = iframe.contentWindow;
         // folga pra layout/imagens (data URIs) assentarem antes de imprimir
         setTimeout(() => {
+          try { ajustarComandas(w.document, scale / 100); } catch(e){ console.warn('[comanda] ajuste:', e); }
           try { w.focus(); w.print(); } catch(_){}
           try { w.onafterprint = cleanup; } catch(_){}
           setTimeout(cleanup, 60000); // fallback: remove o iframe depois
@@ -326,44 +328,7 @@ export async function printComandasBatch(orderIds) {
     const htmlDoc = `<!DOCTYPE html>
 <html><head><title>Comandas em massa (${partes.length})</title>
 <meta charset="utf-8"/>
-<style>
-  *{margin:0;padding:0;box-sizing:border-box;}
-  body{background:#f0f0f0;font-family:${cmdFonte},Arial,sans-serif;font-size:${cmdTam}px;text-transform:uppercase;}
-  .page{
-    width:210mm;
-    min-height:297mm;
-    margin:0 auto 8mm auto;
-    background:${cmdBg};
-    page-break-after:always;
-    break-after:page;
-  }
-  .page:last-child { page-break-after: auto; break-after: auto; margin-bottom:0; }
-  /* Marcia (09/jun/2026): min-height (nao height fixa) + SEM overflow:hidden
-     + SEM page-break-inside:avoid. Comanda padrao (cabe em 148mm) imprime
-     2-em-1-A4 como sempre. Comanda gigante (mensagem longa, muitos itens)
-     cresce naturalmente — impressora divide em 2 folhas, NAO corta info. */
-  .comanda{
-    width:210mm;
-    min-height:148mm;
-    background:${cmdBg};
-    box-sizing:border-box;
-    position:relative;
-  }
-  .comanda.tipo-arquivo{ border-bottom:2px dashed #888; }
-  .cut-label{
-    position:absolute; bottom:-9px; left:50%;
-    transform:translateX(-50%);
-    background:#fff; padding:0 14px; font-size:9px; color:#888;
-    white-space:nowrap; font-family:Arial; letter-spacing:2px; z-index:5;
-  }
-  @media print{
-    body{background:#fff;margin:0;}
-    .page{width:100%;height:auto;margin:0;page-break-after:always;}
-    .page:last-child{page-break-after:auto;}
-    .comanda{width:100%;min-height:50vh;box-shadow:none;}
-    @page{size:A4 portrait;margin:0;}
-  }
-</style></head>
+<style>${cssComanda({ fonte: cmdFonte, tam: cmdTam, bg: cmdBg })}</style></head>
 <body>
 ${partes.join('\n')}
 </body></html>`;
@@ -400,6 +365,7 @@ ${partes.join('\n')}
     const iframe = document.getElementById('comanda-iframe-batch');
     if (iframe) {
       try {
+        iframe.onload = () => { try { ajustarComandas(iframe.contentDocument); } catch(e){ console.warn('[comanda] ajuste:', e); } };
         iframe.srcdoc = htmlDoc;
       } catch (_) {
         // Fallback pro caminho antigo se srcdoc nao suportado
@@ -415,12 +381,14 @@ ${partes.join('\n')}
 
     document.getElementById('btn-do-print-batch')?.addEventListener('click', () => {
       const iframe = document.getElementById('comanda-iframe-batch');
+      try { ajustarComandas(iframe?.contentDocument); } catch(_){}
       if (iframe) iframe.contentWindow.print();
       // Marca todos como impressos
       const printed = JSON.parse(localStorage.getItem('fv_printed_comanda')||'{}');
       orderIds.forEach(id => { printed[id] = true; });
       localStorage.setItem('fv_printed_comanda', JSON.stringify(printed));
       S._printedComanda = printed;
+      render();
     });
     const close = () => overlay.remove();
     document.getElementById('btn-close-overlay-batch')?.addEventListener('click', close);
@@ -805,7 +773,7 @@ function _printComandaInternal(orderId, opts){
     </div>
 
     <!-- Produto -->
-    <div>${itemsHtml}</div>
+    <div class="itens">${itemsHtml}</div>
 
     <!-- Grid dados -->
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">
@@ -897,7 +865,7 @@ function _printComandaInternal(orderId, opts){
     </div>
 
     <!-- Produto (com foto para conferencia) -->
-    <div>${itemsHtml}</div>
+    <div class="itens">${itemsHtml}</div>
 
     <!-- DESTINATARIO + TURNO/HORARIO ampliados -->
     <div style="display:grid;grid-template-columns:1.4fr 1fr;gap:5px;">
@@ -966,62 +934,8 @@ function _printComandaInternal(orderId, opts){
   const htmlDoc = `<!DOCTYPE html>
 <html><head><title>Comanda \u2014 ${orderNumFmt}</title>
 <meta charset="utf-8"/>
-<style>
-  *{margin:0;padding:0;box-sizing:border-box;}
-  body{background:#f0f0f0;font-family:${cmdFonte},Arial,sans-serif;font-size:${cmdTam}px;text-transform:uppercase;}
-  .page{width:210mm;margin:0 auto;background:${cmdBg};}
-  /* AS DUAS VIAS EM 1 SO A4 — corta no meio:
-     - Cima: arquivo CD (148mm)
-     - Baixo: entregador (148mm)
-     Marcia (09/jun/2026): min-height (nao height fixa) — comanda gigante
-     cresce e impressora divide em 2 folhas, nao perde info. */
-  .page{
-    width:210mm;
-    min-height:297mm;
-    margin:0 auto;
-    background:${cmdBg};
-    page-break-after:auto;
-  }
-  /* Marcia (09/jun/2026): min-height (nao height fixa) + SEM overflow:hidden
-     + SEM page-break-inside:avoid. Comanda padrao (cabe em 148mm) imprime
-     2-em-1-A4 como sempre. Comanda gigante (mensagem longa, muitos itens)
-     cresce naturalmente — impressora divide em 2 folhas, NAO corta info. */
-  .comanda{
-    width:210mm;
-    min-height:148mm;       /* metade exata de A4 — cresce se conteudo passar */
-    background:${cmdBg};
-    box-sizing:border-box;
-    position:relative;
-  }
-  .comanda.tipo-arquivo{
-    border-bottom:2px dashed #888;
-  }
-  .cut-label{
-    position:absolute;
-    bottom:-9px;
-    left:50%;
-    transform:translateX(-50%);
-    background:#fff;
-    padding:0 14px;
-    font-size:9px;
-    color:#888;
-    white-space:nowrap;
-    font-family:Arial;
-    letter-spacing:2px;
-    z-index:5;
-  }
+<style>${cssComanda({ fonte: cmdFonte, tam: cmdTam, bg: cmdBg, margemMm: opts.margemMm })}
   .btn-print{display:block;margin:16px auto;background:#8B2252;color:#fff;border:none;padding:12px 36px;border-radius:8px;font-size:15px;cursor:pointer;font-family:Arial;font-weight:bold;}
-  @media print{
-    body{background:#fff;margin:0;}
-    .btn-print{display:none!important;}
-    .page{width:100%;height:auto;margin:0;}
-    .comanda{
-      width:100%;
-      min-height:50vh;       /* metade do A4 padrao — cresce se passar */
-      box-shadow:none;
-    }
-    @page{size:A4 portrait;margin:0;}
-  }
 </style></head>
 <body>
 <button class="btn-print" onclick="window.print()">\u{1F5A8}\uFE0F Imprimir Comanda (A4)</button>
@@ -1112,6 +1026,7 @@ ${(() => {
       doc.open(); doc.write(htmlDoc); doc.close();
       iframe.style.display = 'block';
       if (loader) loader.style.display = 'none';
+      try { ajustarComandas(doc); } catch(e){ console.warn('[comanda] ajuste:', e); }
       return true;
     } catch (err) {
       console.error('[printComanda] iframe falhou, fallback inline:', err);
@@ -1138,11 +1053,12 @@ ${(() => {
     try {
       const iframe = document.getElementById('comanda-iframe');
       if (iframe && iframe.contentWindow && iframe.style.display !== 'none') {
+        try { ajustarComandas(iframe.contentDocument); } catch(_){}
         iframe.contentWindow.print();
       } else {
         // Fallback: abre janela nova com htmlDoc
         const w = window.open('', '_blank', 'width=900,height=700');
-        if (w) { w.document.write(htmlDoc); w.document.close(); setTimeout(() => w.print(), 300); }
+        if (w) { w.document.write(htmlDoc); w.document.close(); setTimeout(() => { try { ajustarComandas(w.document); } catch(_){} w.print(); }, 300); }
       }
       S._printedComanda={...(S._printedComanda||{}),[orderId]:true};
       localStorage.setItem('fv_printed_comanda',JSON.stringify(S._printedComanda));
