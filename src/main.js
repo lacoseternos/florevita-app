@@ -1298,8 +1298,39 @@ function bindPageActions(){
     // Checkbox selection
     const updateSelCount = ()=>{
       const el = document.getElementById('dash-selected-count');
-      if(el) el.textContent = selectedOrders.length+' selecionados';
+      const caixas = [...document.querySelectorAll('[data-check-order]')];
+      const naTela = caixas.filter(c=>selectedOrders.includes(c.dataset.checkOrder)).length;
+      const fora = selectedOrders.length - naTela;
+      if(el) el.textContent = selectedOrders.length+' selecionados'+(fora>0?` (${fora} fora desta lista)`:'');
+      const lim = document.getElementById('btn-dash-limpar-sel');
+      if(lim) lim.style.display = selectedOrders.length ? '' : 'none';
+      const marcar = (cb, lista)=>{
+        const n = lista.filter(c=>c.checked).length;
+        cb.checked = lista.length>0 && n===lista.length;
+        cb.indeterminate = n>0 && n<lista.length;
+      };
+      document.querySelectorAll('[data-check-turno]').forEach(cb=>marcar(cb, caixas.filter(c=>c.dataset.turno===cb.dataset.checkTurno)));
+      const todos = document.getElementById('dash-select-all');
+      if(todos) marcar(todos, caixas);
     };
+    updateSelCount();
+    // Marca/desmarca o turno inteiro sem mexer na seleção dos outros turnos
+    document.querySelectorAll('[data-check-turno]').forEach(cb=>{
+      cb.addEventListener('change', ()=>{
+        document.querySelectorAll(`[data-check-order][data-turno="${cb.dataset.checkTurno}"]`).forEach(c=>{
+          c.checked = cb.checked;
+          const id = c.dataset.checkOrder, i = selectedOrders.indexOf(id);
+          if(cb.checked && i<0) selectedOrders.push(id);
+          if(!cb.checked && i>=0) selectedOrders.splice(i,1);
+        });
+        updateSelCount();
+      });
+    });
+    document.getElementById('btn-dash-limpar-sel')?.addEventListener('click', ()=>{
+      selectedOrders.length = 0;
+      document.querySelectorAll('[data-check-order]').forEach(c=>{ c.checked = false; });
+      updateSelCount();
+    });
     document.getElementById('dash-select-all')?.addEventListener('change', e=>{
       const checked = e.target.checked;
       selectedOrders.length = 0;

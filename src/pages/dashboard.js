@@ -288,6 +288,8 @@ export function renderDashboard(){
     filtered = filtered.filter(o => resolveZona(o) === filterZona);
   }
 
+  // Seleção em massa por turno (Marcia 29/dez): mesma regra dos grupos da lista
+  const _turnoSel = (o) => isExpress(o) ? 'express' : getTurnoPedido(o);
   // Group by shift
   const shifts = [
     { key:'Express', icon:'\u26A1', color:'#7C3AED', orders:[] },
@@ -406,7 +408,7 @@ export function renderDashboard(){
 
     return `<tr style="border-bottom:1px solid #F1F5F9;${rowBg}">
       <td style="text-align:center;width:36px;">
-        <input type="checkbox" data-check-order="${o._id}" ${isChecked?'checked':''} style="width:15px;height:15px;cursor:pointer;accent-color:#3B82F6;" />
+        <input type="checkbox" data-check-order="${o._id}" data-turno="${_turnoSel(o)}" ${isChecked?'checked':''} style="width:15px;height:15px;cursor:pointer;accent-color:#3B82F6;" />
       </td>
       <td style="color:#E11D48;font-weight:700;font-size:12px;">${foiEditado?`<span class="edit-wobble" data-ack-editado="${o._id}" title="Pedido EDITADO${o.editadoPorNome?' por '+esc(o.editadoPorNome):''} \u2014 confira e clique para dar ciente">\u26a0\ufe0f</span> `:''}${o.prioridadeMontagem?'<span title="Prioridade de montagem" style="margin-right:2px;">\u2b50</span>':''}${seqBadge}${(()=>{const n=o.orderNumber||o.numero||''; const clean=n.replace(/^PED-?/i,''); return clean?'#'+clean:'\u2014';})()}${horaBadge}${ehExpress?`<div style="font-size:10px;color:#fff;background:#7C3AED;border-radius:999px;padding:1px 7px;font-weight:800;margin-top:2px;display:inline-block;white-space:nowrap;">${expressTexto(o)}</div>`:''}${seloReentrega(o, true, true)}${isDashFuture&&o.scheduledDate?`<div style="font-size:10px;color:#7C3AED;font-weight:800;margin-top:2px;">&#128197; ${(()=>{const d=_dManausDash(o.scheduledDate);const p=d.split('-');return p.length===3?p[2]+'/'+p[1]:d;})()}</div>`:''}</td>
       <td>
@@ -546,6 +548,7 @@ export function renderDashboard(){
       tableContent += `<tr>
         <td colspan="12" style="background:linear-gradient(90deg,${t.turnoColor}38,${t.turnoColor}10);padding:14px 14px;border-left:6px solid ${t.turnoColor};border-bottom:2px solid ${t.turnoColor};">
           <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
+            <input type="checkbox" data-check-turno="${t.turno}" title="Selecionar todos deste turno" style="width:17px;height:17px;cursor:pointer;accent-color:${t.turnoColor};"/>
             <span style="font-size:20px;font-weight:900;color:${t.turnoColor};">${t.turnoLabel}</span>
             <span style="background:${t.turnoColor};color:#fff;border-radius:20px;padding:3px 12px;font-size:12px;font-weight:800;">${t.totalPedidos} entrega${t.totalPedidos>1?'s':''}</span>
             <span style="font-size:10px;color:var(--muted);font-style:italic;margin-left:auto;">Sugestão por turno + bairro · até ${MAX_POR_ROTA} por rota</span>
@@ -610,6 +613,7 @@ export function renderDashboard(){
       tableContent += `<tr>
         <td colspan="12" style="background:linear-gradient(90deg,${sh.color}15,${sh.color}05);padding:10px 14px;border-left:3px solid ${sh.color};border-bottom:1px solid ${sh.color}22;">
           <div style="display:flex;align-items:center;gap:8px;">
+            <input type="checkbox" data-check-turno="${_turnoSel(sh.orders[0])}" title="Selecionar todos deste turno" style="width:17px;height:17px;cursor:pointer;accent-color:${sh.color};"/>
             <span style="font-size:16px;">${sh.icon}</span>
             <span style="font-weight:700;font-size:13px;color:${sh.color};">${sh.key}</span>
             <span style="background:${sh.color};color:#fff;border-radius:20px;padding:1px 8px;font-size:10px;font-weight:700;">${sh.orders.length}</span>
@@ -734,7 +738,12 @@ ${renderResumoTopo()}
     </button>
     <span style="font-size:11px;color:#92400E;font-weight:600;">&#11088; Prioridade montagem: ${countPrioridadeMontagem()}/${MAX_PRIORIDADE_MONTAGEM}</span>
     <span id="dash-selected-count" style="font-size:12px;color:#64748B;font-weight:500;">${selCount} selecionados</span>
+    <button type="button" id="btn-dash-limpar-sel" style="display:none;background:none;border:none;color:#9F1239;font-size:12px;font-weight:700;text-decoration:underline;cursor:pointer;padding:0;">Limpar</button>
   </div>
+  ${hasOrders ? `<div style="display:flex;align-items:center;gap:8px;margin-bottom:12px;flex-wrap:wrap;font-size:12px;">
+    <span style="font-weight:700;color:#475569;">Selecionar turno:</span>
+    ${shifts.filter(sh => sh.orders.length).map(sh => `<label style="display:inline-flex;align-items:center;gap:6px;border:1.5px solid ${sh.color};border-radius:20px;padding:4px 12px;cursor:pointer;font-weight:700;color:${sh.color};background:#fff;"><input type="checkbox" data-check-turno="${_turnoSel(sh.orders[0])}" style="width:15px;height:15px;cursor:pointer;accent-color:${sh.color};"/>${sh.icon} ${sh.key} (${sh.orders.length})</label>`).join('')}
+  </div>` : ''}
 
   ${hasOrders ? `
   <div style="overflow-x:auto;">
