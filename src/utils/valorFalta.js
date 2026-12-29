@@ -23,3 +23,27 @@ export function valorFalta(o) {
   if (ehRetirada && STATUS_FALTA.includes(status)) return { valor: resto, label: status.includes('na Retirada') && !status.includes('Parcial') ? 'TOTAL' : 'FALTA' };
   return { valor: 0, label: '' };
 }
+
+// ── TOTAL MUDOU NA EDIÇÃO: quanto fica faltando ──────────────
+// Marcia 29/dez/2026. Mesma regra no servidor (utils/saldoEdicao.js): só vale
+// quando o cliente já pagou algo; pedido não pago segue devendo o total novo.
+// Devolve { pago, falta } ou null quando não há o que mudar.
+const RECEBIDO = new Set(['Aprovado', 'Pago', 'aprovado', 'pago', 'Recebido']);
+const cent = (x) => Math.round((Number(x) || 0) * 100) / 100;
+export function saldoAoMudarTotal(o, totalAntigo, totalNovo) {
+  const antigo = cent(totalAntigo), novo = cent(totalNovo), dif = cent(novo - antigo);
+  if (Math.abs(dif) < 0.01) return null;
+  const pago = cent(o?.pickupParcialPago), pend = cent(o?.pickupParcialPendente);
+  if (pago > 0 || pend > 0) return { pago, falta: cent(Math.max(0, Math.min(novo - pago, pend + dif))) };
+  if (!RECEBIDO.has(String(o?.paymentStatus || ''))) return null;
+  return { pago: antigo, falta: Math.max(0, dif) };
+}
+// Total gravado no servidor: a tela de edição mexe em o.total enquanto a pessoa
+// troca itens, e era aí que a diferença se perdia.
+export const totalSalvo = (o) => Number(o?._totalSalvo ?? o?.total) || 0;
+
+// Só o que já teve pagamento e ainda tem saldo (não repete os pedidos não pagos).
+export function saldoAberto(o) {
+  if (!(Number(o?.pickupParcialPago) > 0 || Number(o?.pickupParcialPendente) > 0)) return 0;
+  return cent(valorFalta(o).valor);
+}

@@ -24,6 +24,7 @@ function horarioEntrega(o) {
 }
 import { escolherNoPronto } from '../services/escolhaPronto.js';
 import { seloReentrega } from '../utils/taxaReentrega.js';
+import { saldoAoMudarTotal, saldoAberto, totalSalvo } from '../utils/valorFalta.js';
 
 // ── VALOR DO ITEM — tolerante ao campo (CORRIGE "item não conta no total") ──
 // Backend grava o item como { nome, quantidade, preco, subtotal }; PDV/legado
@@ -441,7 +442,7 @@ if(typeof window !== 'undefined'){
         <div><strong>Tipo:</strong> ${esc(o.type||o.tipo||'—')}</div>
         <div><strong>Unidade:</strong> ${esc(o.unit||o.unidade||'—')}</div>
         <div><strong>Status:</strong> ${esc(o.status||'—')}</div>
-        <div><strong>Pagamento:</strong> ${esc(o.paymentStatus||'—')}</div>
+        <div><strong>Pagamento:</strong> ${esc(o.paymentStatus||'—')}${saldoAberto(o) > 0 ? ` <b style="color:#B91C1C;">· FALTA ${$c(saldoAberto(o))}</b>` : ''}</div>
         <div><strong>Data agendada:</strong> ${dataAg}</div>
         <div><strong>Horário:</strong> ${esc(horarioEntrega(o)||'—')}</div>
         ${o.recipient && o.recipient !== o.clientName ? `<div style="grid-column:span 2;"><strong>Destinatario:</strong> ${esc(o.recipient)}</div>` : ''}
@@ -910,7 +911,7 @@ export function renderPedidos(){
               : '';
             return `<select data-pay-status="${o._id}" data-current="${ps}" style="${st}font-size:10px;font-weight:700;padding:4px 6px;border-radius:8px;cursor:pointer;max-width:140px;">
               ${opts.map(s => `<option value="${s}" ${s===ps?'selected':''}>${s}</option>`).join('')}
-            </select>${verifyBtn}`;
+            </select>${verifyBtn}${saldoAberto(o) > 0 ? `<button type="button" data-pay-pending="${o._id}" data-pay-amount="${saldoAberto(o)}" title="Clique para registrar o pagamento do que falta" style="display:block;width:100%;margin-top:4px;background:#FEE2E2;border:1.5px solid #DC2626;border-radius:6px;padding:4px 6px;font-size:11px;font-weight:900;color:#7F1D1D;cursor:pointer;white-space:nowrap;">💰 FALTA ${$c(saldoAberto(o))}</button>` : ''}`;
           })()}
         </td>
         <td>
@@ -2090,6 +2091,7 @@ function _eoMudancas(o, p) {
   for (const [k, label, tipo] of _EO_CAMPOS) {
     if (!(k in p) || p[k] === undefined) continue;
     let antes = o[k], depois = p[k];
+    if (k === 'total') antes = totalSalvo(o);
     if (k === 'vendedorNome') antes = o.vendedorNome || o.createdByName || o.criadoPorNome || '';
     if (k === 'deliveryReference') antes = o.deliveryReference || o.reference || '';
     if (k === 'scheduledDate') { antes = String(antes || '').slice(0, 10); depois = String(depois || '').slice(0, 10); }
@@ -2100,6 +2102,9 @@ function _eoMudancas(o, p) {
     if (tipo === 'R$') { if (Math.abs((Number(antes) || 0) - (Number(depois) || 0)) < 0.005) continue; }
     else if (_eoValor(antes, tipo, k) === _eoValor(depois, tipo, k)) continue;
     out.push({ label, antes: _eoValor(antes, tipo, k), depois: _eoValor(depois, tipo, k) });
+  }
+  if (p.pickupParcialPendente !== undefined && Math.abs((Number(o.pickupParcialPendente) || 0) - p.pickupParcialPendente) > 0.005) {
+    out.push({ label: '💰 Falta o cliente pagar', antes: $c(Number(o.pickupParcialPendente) || 0), depois: $c(p.pickupParcialPendente) });
   }
   (p.items || []).forEach((it, i) => {
     const old = (o.items || [])[i];
@@ -2562,7 +2567,7 @@ export async function showEditOrderModal(orderId){
     <div style="font-size:11px;font-weight:800;color:#92400E;margin-bottom:8px;">💰 Pago e Falta (saldo devedor)</div>
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
       <div class="fg"><label class="fl">✅ Valor já pago (R$)</label>
-        <input class="fi" type="number" id="eo-pago" min="0" step="0.10" value="${(Number(o.pickupParcialPago)>0)?Number(o.pickupParcialPago):((['Aprovado','Pago','Recebido'].includes(String(o.paymentStatus||'')))&&!(Number(o.pickupParcialPendente)>0)?Number(o.total||0):0)}"/>
+        <input class="fi" type="number" id="eo-pago" min="0" step="0.10" value="${(Number(o.pickupParcialPago)>0)?Number(o.pickupParcialPago):((['Aprovado','Pago','Recebido'].includes(String(o.paymentStatus||'')))&&!(Number(o.pickupParcialPendente)>0)?totalSalvo(o):0)}"/>
       </div>
       <div class="fg"><label class="fl">🔴 Falta (R$)</label>
         <input class="fi" type="number" id="eo-falta" min="0" step="0.10" value="${Number(o.pickupParcialPendente)||0}"/>
@@ -3010,6 +3015,15 @@ export async function showEditOrderModal(orderId){
     // Helper: recalcula o total do pedido a partir dos itens.
     // Mantem desconto e taxa de entrega (deliveryFee) atuais.
     // BUG REPORTADO: adicionar/remover itens nao atualizava total.
+    // Pago × Falta acompanha o total enquanto edita (se ninguém digitou na mão).
+    const _saldoAuto = (novo) => {
+      const pg = document.getElementById('eo-pago'), fa = document.getElementById('eo-falta');
+      if (!pg || !fa || fa.dataset.manual === '1') return;
+      const s = saldoAoMudarTotal(o, totalSalvo(o), novo);
+      pg.value = s ? s.pago : pg.defaultValue; fa.value = s ? s.falta : fa.defaultValue;
+      const h = document.getElementById('eo-pago-hint');
+      if (h) h.innerHTML = s?.falta > 0 ? `<b style="color:#B91C1C;">O valor aumentou: falta o cliente pagar ${$c(s.falta)}.</b>` : '';
+    };
     const _recalcTotal = () => {
       const subtotal = (o.items||[]).reduce((s, it) => s + _itLine(it), 0);
       const desconto = Number(document.getElementById('eo-discount')?.value) || Number(o.discount) || 0;
@@ -3017,7 +3031,9 @@ export async function showEditOrderModal(orderId){
       // Taxa de entrega só entra no total quando o tipo é Delivery.
       const tipoAtual = document.getElementById('eo-type')?.value || o.type || 'Delivery';
       const taxa = tipoAtual === 'Delivery' ? Number(o.deliveryFee || o.taxaEntrega || 0) : 0;
+      if (o._totalSalvo === undefined) o._totalSalvo = Number(o.total) || 0;
       o.total = Math.max(0, subtotal - desconto + acrescimo + taxa);
+      _saldoAuto(o.total);
     };
     // Atualiza a caixinha "Taxa de entrega: R$ x" conforme o.deliveryFee.
     const _updateFeeDisplay = () => {
@@ -3213,8 +3229,9 @@ export async function showEditOrderModal(orderId){
       if (_elPago) _elPago.addEventListener('input', () => { _marca(); const t = _num(_elTotalF), pg = _num(_elPago); if (_elFalta) _elFalta.value = Math.max(0, +(t - pg).toFixed(2)); _hintSync(); });
       if (_elFalta) _elFalta.addEventListener('input', () => { _marca(); const t = _num(_elTotalF), fa = _num(_elFalta); if (_elPago) _elPago.value = Math.max(0, +(t - fa).toFixed(2)); _hintSync(); });
       // Total mudou e o admin já mexeu no pago/falta → recomputa a falta pelo pago.
-      _elTotalF?.addEventListener('input', () => { if (_elFalta?.dataset.manual === '1') { const t = _num(_elTotalF), pg = _num(_elPago); if (_elFalta) _elFalta.value = Math.max(0, +(t - pg).toFixed(2)); } _hintSync(); });
+      _elTotalF?.addEventListener('input', () => { if (_elFalta?.dataset.manual === '1') { const t = _num(_elTotalF), pg = _num(_elPago); if (_elFalta) _elFalta.value = Math.max(0, +(t - pg).toFixed(2)); } _hintSync(); if (_elFalta?.dataset.manual !== '1') _saldoAuto(_num(_elTotalF)); });
       _hintSync();
+      _saldoAuto(_num(_elTotalF)); // modal reaberto depois de trocar um item
     }
     document.getElementById('eo-split-add')?.addEventListener('click', () => {
       if (splitsState.length >= 4) { toast('Máximo de 4 formas de pagamento.', true); return; }
@@ -3547,28 +3564,15 @@ export async function showEditOrderModal(orderId){
           else toast(`✅ Pagamento quitado: já pago ${$c(_pg)}, sem saldo devedor.`);
         } else {
           // Sem edição manual: cálculo AUTOMÁTICO da diferença pela variação do total.
-          const _recebido = new Set(['Aprovado','Pago','Recebido','aprovado','pago','recebido']);
-          const totalAntigo = Number(o.total || 0);
-          const totalNovoCalc = parseFloat(document.getElementById('eo-total')?.value) || totalAntigo;
-          const jaRecebidoTudo = _recebido.has(String(o.paymentStatus || '')) || o.pickupPayMode === 'pago' || pickupPayModeNovo === 'pago';
-          const parcialJaPago = Number(o.pickupParcialPago || 0);
-          const pendenteAtual = Number(o.pickupParcialPendente || 0);
-          if (totalNovoCalc > totalAntigo + 0.01) {
-            if (jaRecebidoTudo && parcialJaPago <= 0 && pendenteAtual <= 0) {
-              // Pagou o total antigo; falta só a diferença nova.
-              const dif = +(totalNovoCalc - totalAntigo).toFixed(2);
-              saldoDevedorPayload = { pickupParcialPago: totalAntigo, pickupParcialPendente: dif };
-            } else if (parcialJaPago > 0 || pendenteAtual > 0) {
-              // Já havia pagamento parcial: recomputa o saldo sobre o novo total.
-              saldoDevedorPayload = { pickupParcialPendente: +Math.max(0, totalNovoCalc - parcialJaPago).toFixed(2) };
-            }
-          } else if ((parcialJaPago > 0 || pendenteAtual > 0) && totalNovoCalc < totalAntigo - 0.01) {
-            // Total caiu: reduz (ou zera) o saldo devedor.
-            saldoDevedorPayload = { pickupParcialPendente: +Math.max(0, totalNovoCalc - parcialJaPago).toFixed(2) };
-          }
+          // Compara com o total GRAVADO (o.total já foi mexido ao trocar itens).
+          const _novo = parseFloat(document.getElementById('eo-total')?.value) || totalSalvo(o);
+          // Marcou agora "Pago (cliente já pagou tudo)": o total novo está quitado.
+          const _quitou = pickupPayModeNovo === 'pago' && pickupPayModeNovo !== pickupPayModeOrig;
+          const _s = _quitou ? { pago: _novo, falta: 0 } : saldoAoMudarTotal(o, totalSalvo(o), _novo);
+          if (_s) saldoDevedorPayload = { pickupParcialPago: _s.pago, pickupParcialPendente: _s.falta };
           if (saldoDevedorPayload) {
             const _dif = saldoDevedorPayload.pickupParcialPendente;
-            if (_dif > 0) toast(`💰 Diferença de ${$c(_dif)} ficou como "FALTA" no painel (gere link/pix da diferença).`);
+            if (_dif > 0) toast(`💰 Falta o cliente pagar ${$c(_dif)}: aparece no Dashboard, em Pedidos e na comanda.`);
           }
         }
       } catch (_) {}
@@ -3776,7 +3780,7 @@ export async function showEditOrderModal(orderId){
         });
         escolha.gravar();
         // Atualiza estado local com TODOS os campos novos + marca como editado
-        const orderModified = { ...payload, ...(updated||{}), _lastEditedAt: new Date().toISOString() };
+        const orderModified = { _totalSalvo: undefined, ...payload, ...(updated||{}), _lastEditedAt: new Date().toISOString() };
         S.orders=S.orders.map(x=>x._id===orderId?{...x,...orderModified}:x);
         // ── RESET do flag de impressao: pedido mudou → comanda precisa reimprimir ──
         // O icone na tabela volta a ficar VERMELHO (nao impresso), alertando

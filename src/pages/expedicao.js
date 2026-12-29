@@ -1,4 +1,5 @@
 import { S } from '../state.js';
+import { saldoAberto } from '../utils/valorFalta.js';
 import { $c, $d, sc, ini, esc, fmtOrderNum, productImgUrl } from '../utils/formatters.js';
 import { PATCH, PUT, POST } from '../services/api.js';
 import { toast, searchOrders, renderOrderSearchBar } from '../utils/helpers.js';
@@ -424,6 +425,7 @@ ${reentregaHold.length>0?`
       <div style="background:${isExpress(o)?'#F5F3FF':'var(--leaf-l)'};border-radius:var(--r);padding:14px;margin-bottom:10px;border:${isExpress(o)?'2px solid #7C3AED':'1px solid rgba(45,106,79,.2)'};">
         ${isExpress(o)?`<div style="background:#7C3AED;color:#fff;border-radius:8px;padding:5px 10px;font-weight:900;font-size:13px;margin-bottom:8px;">${expressTexto(o).toUpperCase()}</div>`:''}
         ${seloReentrega(o, true) ? `<div style="margin-bottom:8px;">${seloReentrega(o, true)}</div>` : ''}
+        ${saldoAberto(o) > 0 ? `<div style="background:#FEE2E2;border:1.5px solid #DC2626;border-radius:6px;padding:6px 10px;font-size:12px;font-weight:900;color:#7F1D1D;margin:0 0 8px 0;">💰 FALTA COBRAR: ${$c(saldoAberto(o))}</div>` : ''}
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
           <div style="display:flex;align-items:center;gap:8px;">
             <span style="font-weight:700;color:var(--rose);font-size:15px">${fmtOrderNum(o)}</span>
@@ -571,7 +573,8 @@ ${reentregaHold.length>0?`
             ${o.recipient?`<div style="font-size:11px;color:var(--muted);margin-left:24px;">Para: ${o.recipient}</div>`:''}
             <div style="font-size:11px;color:var(--muted);margin-bottom:8px;margin-left:24px;">📍 ${o.deliveryAddress||'—'}</div>
             <div style="font-size:11px;margin-bottom:8px;margin-left:24px;"><strong>Itens:</strong> ${(o.items||[]).map(i=>`${i.qty}x ${i.name}`).join(', ')}</div>
-            ${o.payment==='Pagar na Entrega'?`<div style="background:var(--gold-l);border-radius:6px;padding:6px 10px;font-size:11px;font-weight:700;color:var(--gold);margin-bottom:8px;margin-left:24px;">💰 COBRAR: ${$c(o.total)} — ${o.paymentOnDelivery||'Ver forma'}</div>`:''}
+        ${saldoAberto(o) > 0 ? `<div style="background:#FEE2E2;border:1.5px solid #DC2626;border-radius:6px;padding:6px 10px;font-size:12px;font-weight:900;color:#7F1D1D;margin:0 0 8px 24px;">💰 FALTA COBRAR: ${$c(saldoAberto(o))}</div>` : ''}
+            ${o.payment==='Pagar na Entrega' && !saldoAberto(o)?`<div style="background:var(--gold-l);border-radius:6px;padding:6px 10px;font-size:11px;font-weight:700;color:var(--gold);margin-bottom:8px;margin-left:24px;">💰 COBRAR: ${$c(o.total)} — ${o.paymentOnDelivery||'Ver forma'}</div>`:''}
             <div style="display:flex;gap:6px;flex-wrap:wrap;margin-left:24px;">
               <button class="btn btn-green btn-sm" data-open-confirm="${o._id}">✅ Confirmar</button>
               <button class="btn btn-blue btn-sm" data-rota="${o._id}" style="background:#1E40AF;color:#fff;padding:8px 12px;border:none;border-radius:8px;font-weight:700;font-size:12px;display:inline-flex;align-items:center;gap:6px;cursor:pointer;">🗺️ Rota</button>
@@ -669,6 +672,7 @@ export async function showConfirmDeliveryModal(orderId){
     <div style="font-weight:600;margin-bottom:4px;">📦 ${(o.items||[]).map(i=>`${i.qty}x ${i.name}`).join(', ')}</div>
     <div style="color:var(--muted);">👤 Para: ${o.recipient||o.client?.name||o.clientName||'—'}</div>
     <div style="color:var(--muted);">📍 ${o.deliveryAddress||'—'}</div>
+    ${saldoAberto(o) > 0 ? `<div style="color:#B91C1C;font-weight:800;margin-top:6px;">💰 Falta o cliente pagar ${$c(saldoAberto(o))}</div>` : ''}
     ${isPagarEntrega?`<div style="color:var(--gold);font-weight:600;margin-top:6px;">💰 Cobrar ${$c(o.total)} — ${o.paymentOnDelivery||'Verificar forma'}${trocoInfo}</div>`:''}
   </div>
 

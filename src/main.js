@@ -459,7 +459,6 @@ function showPayPendingModal(orderId, amount){
     const pagoNum = Math.round((parseFloat(st.pagoStr)||0) * 100) / 100;
     const troco = (st.metodo==='Dinheiro') ? Math.max(0, pagoNum - valorDevido) : 0;
     const menor = pagoNum > 0 && (pagoNum + EPS < valorDevido);
-    const insufic = menor && st.metodo !== 'Dinheiro' && st.metodo !== '';
 
     const dyn = document.getElementById('pp-dynamic');
     if (dyn) {
@@ -468,13 +467,9 @@ function showPayPendingModal(orderId, amount){
           <div style="background:#DCFCE7;border:1px solid #86EFAC;border-radius:8px;padding:10px 12px;margin-bottom:10px;font-size:13px;color:#065F46;font-weight:700;">
             💰 Troco: <span style="font-size:18px;">R$ ${troco.toFixed(2).replace('.',',')}</span>
           </div>` : ''}
-        ${st.metodo==='Dinheiro' && menor ? `
-          <div style="background:#FEF3C7;border:1px solid #FCD34D;border-radius:8px;padding:8px 12px;margin-bottom:10px;font-size:11px;color:#92400E;font-weight:600;">
-            ⚠️ Valor recebido (R$ ${pagoNum.toFixed(2).replace('.',',')}) menor que o devido. Confirma assim?
-          </div>` : ''}
-        ${insufic ? `
-          <div style="background:#FEE2E2;border:1px solid #FCA5A5;border-radius:8px;padding:8px 12px;margin-bottom:10px;font-size:11px;color:#7F1D1D;font-weight:600;">
-            ⚠️ Valor pago menor que o devido — para Pix/Cartão deve ser exato.
+        ${menor ? `
+          <div style="background:#FEF3C7;border:1px solid #FCD34D;border-radius:8px;padding:8px 12px;margin-bottom:10px;font-size:12px;color:#92400E;font-weight:700;">
+            ⚠️ Pagamento parcial: ainda vai faltar R$ ${(valorDevido - pagoNum).toFixed(2).replace('.',',')}, e o pedido continua marcado como FALTA.
           </div>` : ''}
       `;
     }
@@ -483,7 +478,7 @@ function showPayPendingModal(orderId, amount){
 
     const btnConfirm = document.getElementById('pp-confirm');
     if (btnConfirm) {
-      const disabled = !st.metodo || insufic;
+      const disabled = !st.metodo || !(pagoNum > 0);
       btnConfirm.disabled = disabled;
       btnConfirm.style.background = disabled ? '#9CA3AF' : '#15803D';
       btnConfirm.style.cursor = disabled ? 'not-allowed' : 'pointer';
@@ -640,11 +635,13 @@ function showPayPendingModal(orderId, amount){
         try {
           // Soma ao valor ja pago previamente (caso parcial)
           const jaPago = Number(order.pickupParcialPago)||0;
-          const novoTotalPago = jaPago + Math.min(finalPago, valorDevido);
+          const novoTotalPago = Math.round((jaPago + Math.min(finalPago, valorDevido)) * 100) / 100;
+          // Recebeu menos que o devido: o resto continua como FALTA (Marcia 29/dez).
+          const aindaFalta = Math.round(Math.max(0, valorDevido - finalPago) * 100) / 100;
           const payload = {
             paymentStatus: 'Aprovado',
             pickupParcialPago: novoTotalPago,
-            pickupParcialPendente: 0,
+            pickupParcialPendente: aindaFalta,
             payment: finalMet,
             // Registra extras pra auditoria/historico + qual UNIDADE
             // recebeu (Marcia 09/jun: vai pra o caixa dessa unidade)
@@ -668,7 +665,7 @@ function showPayPendingModal(orderId, amount){
           const localPatch = {
             paymentStatus: 'Aprovado',
             pickupParcialPago: novoTotalPago,
-            pickupParcialPendente: 0,
+            pickupParcialPendente: aindaFalta,
             payment: finalMet,
             pagamentoQuitacao: payload.pagamentoQuitacao,
           };
@@ -700,7 +697,7 @@ function showPayPendingModal(orderId, amount){
           render();
           const msg = finalTroco>0
             ? `✅ Pagamento registrado · Troco R$ ${finalTroco.toFixed(2).replace('.',',')}`
-            : '✅ Pagamento registrado com sucesso';
+            : (aindaFalta > 0 ? `✅ Pagamento parcial registrado · ainda falta R$ ${aindaFalta.toFixed(2).replace('.',',')}` : '✅ Pagamento registrado com sucesso');
           toast(msg);
         } catch(err){
           toast('Erro ao registrar: '+(err.message||err), true);
@@ -3760,6 +3757,13 @@ function bindPageActions(){
 
   // ── Pedidos ───────────────────────────────────────────────────
   if(S.page==='pedidos'){
+    document.querySelectorAll('[data-pay-pending]').forEach(b=>{
+      b.addEventListener('click', ()=>{
+        const orderId = b.dataset.payPending;
+        const amount  = parseFloat(b.dataset.payAmount)||0;
+        showPayPendingModal(orderId, amount);
+      });
+    });
     // Dropdown inline para alterar Status de Pagamento direto na lista
     document.querySelectorAll('select[data-pay-status]').forEach(sel => {
       sel.addEventListener('change', async (e) => {
