@@ -7,6 +7,7 @@
 //         a sugestão SAI da caixa e fica só na categoria escolhida.
 //   • 🖼️ Imagens — catálogos por grupo (pelúcias, chocolates, balões…):
 //       copiar a imagem, baixar ou compartilhar; gerência adiciona/troca.
+import { imprimirImagem } from '../utils/imprimirImagem.js';
 import { S } from '../state.js';
 import { GET, POST, PATCH, DELETE } from '../services/api.js';
 import { toast } from '../utils/helpers.js';
@@ -80,6 +81,10 @@ const _ESTILO = `<style>
   .qm-img{background:#fff;border:1px solid var(--border);border-radius:12px;overflow:hidden;cursor:pointer;display:flex;flex-direction:column;}
   .qm-img img{width:100%;aspect-ratio:1/1;object-fit:cover;background:#F8FAFC;display:block;}
   .qm-img div{padding:6px 8px;font-size:11.5px;font-weight:700;color:#334155;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+  .qm-img{position:relative;}
+  .qm-img .qm-print{position:absolute;top:6px;right:6px;width:44px;height:44px;border-radius:10px;border:1px solid #CBD5E1;background:#fff;font-size:20px;line-height:1;cursor:pointer;box-shadow:0 2px 8px rgba(0,0,0,.18);}
+  .qm-img .qm-print:hover{background:#F0FDF4;border-color:#15803D;}
+  .qm-img .qm-print:disabled{opacity:.6;cursor:wait;}
   .qm-gimg{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px;}
   mark.qm-hl{background:#FEF08A;padding:0 1px;border-radius:2px;}
 </style>`;
@@ -238,7 +243,7 @@ function _renderImagens() {
   const chip = (k, l, n) => `<button class="qm-chip ${gSel === k ? 'on' : ''}" data-qm-grupo="${esc(k)}">${esc(l)} <small>${n}</small></button>`;
   const chips = [chip('__todos', 'Todos', all.length), ...grupos.map(g => chip(g, g, all.filter(x => (x.grupo || 'Geral') === g).length))].join('');
   const tile = (x) => `<div class="qm-img" data-qm-item data-busca="${esc(_norm([x.titulo, x.grupo, x.legenda].join(' ')))}" data-qm-ver="${esc(String(x._id))}">
-    <img src="${_imgCheia(x)}" alt="${esc(x.titulo || '')}" loading="lazy" draggable="true" title="Arraste para o WhatsApp (qualidade total) ou toque para abrir"/><div title="${esc(x.titulo || '')}">${esc(x.titulo || x.grupo || '')}</div></div>`;
+    <img src="${_imgCheia(x)}" alt="${esc(x.titulo || '')}" loading="lazy" draggable="true" title="Arraste para o WhatsApp (qualidade total) ou toque para abrir"/><div title="${esc(x.titulo || '')}">${esc(x.titulo || x.grupo || '')}</div>${_ehImpressao(x) ? `<button type="button" class="qm-print" data-qm-print="${esc(String(x._id))}" title="Imprimir em folha A4" aria-label="Imprimir ${esc(x.titulo || '')}">🖨️</button>` : ''}</div>`;
   let corpo;
   if (S._imgsLoading && !all.length) corpo = '<div class="empty card"><div class="empty-icon">⏳</div><p>Carregando imagens...</p></div>';
   else if (!all.length) corpo = `<div class="empty card"><div class="empty-icon">🖼️</div><p>${gerir ? 'Nenhuma imagem ainda. Toque em “+ Adicionar imagens” e escolha o grupo (ex.: Pelúcias).' : 'Nenhuma imagem cadastrada ainda.'}</p></div>`;
@@ -307,6 +312,7 @@ export function bindMensagens() {
   // ── Imagens ──
   document.querySelectorAll('[data-qm-grupo]').forEach(b => { b.onclick = () => { S._qmImgGrupo = b.dataset.qmGrupo; _reRender(); }; });
   document.querySelectorAll('[data-qm-ver]').forEach(b => { b.onclick = () => abrirImagem(b.dataset.qmVer); });
+  document.querySelectorAll('[data-qm-print]').forEach(b => { b.onclick = (ev) => { ev.stopPropagation(); _imprimir(b.dataset.qmPrint, b); }; });
   document.getElementById('btn-qm-img-nova')?.addEventListener('click', () => showImagemModal(null));
 }
 
@@ -340,6 +346,16 @@ function _lerImg(file, max, q) {
 // Endereço da imagem em qualidade total (o servidor entrega o arquivo original).
 const _API_IMG = (typeof window !== 'undefined' && window.API) ? String(window.API) : 'https://florevita-backend-2-0.onrender.com/api';
 const _imgCheia = (x) => _API_IMG + '/public/imagens-prontas/' + x._id + '?v=' + encodeURIComponent(String(x.updatedAt || ''));
+// Grupo de folhas para imprimir ("Impressões"): ganha o botão 🖨️.
+const _ehImpressao = (x) => /^impress/.test(_norm(x?.grupo).trim());
+async function _imprimir(id, botao) {
+  const x = (S._imgs || []).find(i => String(i._id) === id);
+  if (!x) return;
+  if (botao) botao.disabled = true;
+  try { await imprimirImagem(_imgCheia(x), x.titulo || x.grupo); }
+  catch (e) { toast('❌ ' + (e.message || 'Não consegui imprimir'), true); }
+  finally { if (botao) botao.disabled = false; }
+}
 const _cacheFoto = new Map();
 async function _fotoCompleta(id) {
   if (_cacheFoto.has(id)) return _cacheFoto.get(id);
@@ -371,7 +387,8 @@ async function abrirImagem(id) {
     </div>
     ${resumo.legenda ? `<div style="white-space:pre-wrap;font-size:12.5px;background:#FAFAFA;border:1px solid var(--border);border-radius:8px;padding:8px 10px;margin-bottom:10px;">${esc(resumo.legenda)}</div>` : ''}
     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:6px;">
-      <button class="btn btn-primary" id="qi-copiar" style="justify-content:center;">📋 Copiar imagem</button>
+      ${_ehImpressao(resumo) ? '<button class="btn btn-primary" id="qi-imprimir" style="justify-content:center;">🖨️ Imprimir</button>' : ''}
+      <button class="btn ${_ehImpressao(resumo) ? 'btn-ghost' : 'btn-primary'}" id="qi-copiar" style="justify-content:center;">📋 Copiar imagem</button>
       <button class="btn btn-ghost" id="qi-baixar" style="justify-content:center;">⬇️ Baixar</button>
       ${navigator.share ? '<button class="btn btn-ghost" id="qi-share" style="justify-content:center;">📤 Enviar</button>' : ''}
       ${resumo.legenda ? '<button class="btn btn-ghost" id="qi-legenda" style="justify-content:center;">📝 Copiar texto</button>' : ''}
@@ -385,6 +402,7 @@ async function abrirImagem(id) {
   setTimeout(async () => {
     const fechar = () => { S._modal = ''; _reRender(); };
     document.getElementById('mo')?.addEventListener('click', e => { if (e.target.id === 'mo') fechar(); });
+    document.getElementById('qi-imprimir')?.addEventListener('click', (e) => _imprimir(id, e.currentTarget));
     document.getElementById('qi-fechar')?.addEventListener('click', fechar);
     let full = null;
     try { full = await _fotoCompleta(id); }
