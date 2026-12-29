@@ -263,8 +263,11 @@ export function renderDashboard(){
   // 2 abas (Lista/Rota Sugerida) EXCLUEM esses pedidos — ja estao na rua,
   // nao precisam aparecer nas rotas sugeridas.
   // Filtros (Marcia 29/dez): CDLE = tudo que é entrega; Novo Aleixo = tudo que
-  // é retirada (e balcão). Pagamento = o STATUS, não a forma.
-  const unidadeFiltro = (o) => /delivery|entrega/i.test(String(o.type || o.tipo || 'Delivery')) ? 'cdle' : 'novo_aleixo';
+  // é retirada (e balcão). Retirada no CDLE aparece nos dois. Pagamento = o STATUS, não a forma.
+  const _ehEntrega = (o) => /delivery|entrega/i.test(String(o.type || o.tipo || 'Delivery'));
+  const naUnidade = (o, u) => u === 'cdle'
+    ? _ehEntrega(o) || normalizeUnidade(o.pickupUnit || o.unidade || o.unit) === 'cdle'
+    : !_ehEntrega(o);
   const grupoPagamento = (o) => ({
     'Aprovado':'aprovado', 'Pago na Entrega':'aprovado',
     'Comprov. Enviado':'comprovante', 'Ag. Comprovante':'comprovante',
@@ -288,10 +291,10 @@ export function renderDashboard(){
     });
   }
   if(filterStatus) filtered = filtered.filter(o=>o.status===filterStatus);
-  if(filterUnit) filtered = filtered.filter(o=>unidadeFiltro(o)===filterUnit);
+  if(filterUnit) filtered = filtered.filter(o=>naUnidade(o, filterUnit));
   // Quantidade de cada status ao lado do nome, já com os outros filtros aplicados
   const _qtdPag = {};
-  const _nosOutros = (o) => (!filterUnit || unidadeFiltro(o)===filterUnit) && (!filterStatus || o.status===filterStatus);
+  const _nosOutros = (o) => (!filterUnit || naUnidade(o, filterUnit)) && (!filterStatus || o.status===filterStatus);
   todayOrders.filter(_nosOutros).forEach(o => {
     const g = grupoPagamento(o);
     const naLista = g==='cancelado' || g==='estornado' || (viewMode==='emrota' ? o.status==='Saiu p/ entrega' : !['Entregue','Cancelado','Saiu p/ entrega'].includes(o.status));
@@ -696,7 +699,7 @@ ${renderResumoTopo()}
     </select>
     <select class="fi" id="dash-filter-unit" style="width:auto;min-width:130px;border:1px solid #E2E8F0;border-radius:8px;font-size:12px;">
       <option value="">Todas as unidades</option>
-      <option value="cdle" ${filterUnit==='cdle'?'selected':''}>🚚 CDLE (entregas)</option>
+      <option value="cdle" ${filterUnit==='cdle'?'selected':''}>🚚 CDLE (entregas e retiradas CDLE)</option>
       <option value="novo_aleixo" ${filterUnit==='novo_aleixo'?'selected':''}>🏪 Novo Aleixo (retiradas)</option>
     </select>
     <button type="button" id="dash-falta-imprimir" aria-pressed="${!!S._dashFalta}" title="Mostrar só as comandas que faltam imprimir" style="border:1.5px solid #DC2626;background:${S._dashFalta?'#DC2626':'#fff'};color:${S._dashFalta?'#fff':'#B91C1C'};border-radius:8px;padding:6px 12px;font-size:12px;font-weight:700;cursor:pointer;">🖨️ Falta imprimir (${qtdFalta})</button>
