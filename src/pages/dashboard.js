@@ -720,10 +720,6 @@ ${renderResumoTopo()}
     <span id="dash-selected-count" style="font-size:12px;color:#64748B;font-weight:500;">${selCount} selecionados</span>
     <button type="button" id="btn-dash-limpar-sel" style="display:none;background:none;border:none;color:#9F1239;font-size:12px;font-weight:700;text-decoration:underline;cursor:pointer;padding:0;">Limpar</button>
   </div>
-  ${hasOrders ? `<div style="display:flex;align-items:center;gap:8px;margin-bottom:12px;flex-wrap:wrap;font-size:12px;">
-    <span style="font-weight:700;color:#475569;">Selecionar turno:</span>
-    ${shifts.filter(sh => sh.orders.length).map(sh => `<label style="display:inline-flex;align-items:center;gap:6px;border:1.5px solid ${sh.color};border-radius:20px;padding:4px 12px;cursor:pointer;font-weight:700;color:${sh.color};background:#fff;"><input type="checkbox" data-check-turno="${_turnoSel(sh.orders[0])}" style="width:15px;height:15px;cursor:pointer;accent-color:${sh.color};"/>${sh.icon} ${sh.key} (${sh.orders.length})</label>`).join('')}
-  </div>` : ''}
 
   ${hasOrders ? `
   <div style="overflow-x:auto;">
