@@ -2,6 +2,7 @@ import { previsaoEntregaSite, previsaoRetirada, ehRetirada } from '../utils/prev
 import { valorFalta } from '../utils/valorFalta.js';
 import { cssComanda, ajustarComandas, MARGEM_COMANDA_MM } from '../utils/comandaPagina.js';
 import { S, API } from '../state.js';
+import { guardarVersao, comandaEnviada, perguntarImpressao, desfazerImpressao, estadoComanda, textoComanda, podeConfirmarImpressao, CORES_COMANDA } from '../services/comandaImpressa.js';
 import { $c } from '../utils/formatters.js';
 import { GET, PUT } from '../services/api.js';
 import { toast, parseLocalDate, formatOrderDate } from '../utils/helpers.js';
@@ -214,13 +215,7 @@ export async function printComandaSilent(orderId, opts){
     document.body.appendChild(iframe);
     iframe.srcdoc = htmlDoc;
 
-    // marca como impressa (mesmo flag verde/vermelho do botao manual)
-    try {
-      const printed = JSON.parse(localStorage.getItem('fv_printed_comanda')||'{}');
-      printed[orderId] = true;
-      localStorage.setItem('fv_printed_comanda', JSON.stringify(printed));
-      S._printedComanda = printed;
-    } catch(_){}
+    comandaEnviada([orderId]);
     return true;
   } catch (err) {
     console.error('[printComandaSilent] erro:', err);
@@ -228,37 +223,9 @@ export async function printComandaSilent(orderId, opts){
   }
 }
 
-// ── VISUALIZAR COMANDA (sem marcar como impressa) ──────────────
-// Marcia (20/05): clicar no nome do destinatario no dashboard abre a
-// comanda do pedido pra conferencia, MAS sem alterar o flag de
-// "ja impressa" (botao verde/vermelho continua igual).
-// Diferenca pra printComanda: salva o flag atual, abre o overlay,
-// e restaura o flag depois — neutralizando os 2 pontos onde printComanda
-// marca como impresso (linhas 1170 e 1181 de impressao.js).
-export async function viewComanda(orderId) {
-  const flagAtual = !!(S._printedComanda && S._printedComanda[orderId]);
-  try {
-    await ensureProductImagesForOrder(orderId);
-    await _printComandaInternal(orderId);
-  } catch (err) {
-    console.error('[viewComanda] erro:', err);
-    try {
-      const msg = (err?.message || err || 'erro desconhecido');
-      if (typeof toast === 'function') toast('❌ Erro ao visualizar: ' + msg, true);
-    } catch(_){}
-  } finally {
-    // Restaura o flag de impressao pro estado anterior (visualizacao nao
-    // conta como impressao real — a colab so esta conferindo).
-    setTimeout(() => {
-      if (!S._printedComanda) S._printedComanda = {};
-      if (flagAtual) S._printedComanda[orderId] = true;
-      else delete S._printedComanda[orderId];
-      try { localStorage.setItem('fv_printed_comanda', JSON.stringify(S._printedComanda)); } catch(_){}
-      // Re-render pra atualizar o icone do botao na tabela
-      try { import('../main.js').then(m => m.render && m.render()).catch(()=>{}); } catch(_){}
-    }, 100);
-  }
-}
+// ── VISUALIZAR COMANDA (conferência) ───────────────────────────
+// Abrir a comanda não conta como impressão; só a confirmação conta.
+export async function viewComanda(orderId) { return printComanda(orderId); }
 
 // ── PRINT BATCH (CHAO DE DATAS) ────────────────────────────────
 // Imprime VARIAS comandas em UM UNICO job de impressao.
@@ -308,12 +275,12 @@ export async function printComandasBatch(orderIds) {
     }
 
     // Coleta o HTML de cada comanda (em modo batch — so o pageHtml)
-    const partes = [];
+    const partes = [], idsNaFolha = [];
     let cmdFonte = 'Arial', cmdTam = '14', cmdBg = '#FFFFFF';
     for (const id of orderIds) {
       const r = _printComandaInternal(id, { returnHtml: true });
       if (r && r.pageHtml) {
-        partes.push(r.pageHtml);
+        partes.push(r.pageHtml); idsNaFolha.push(id);
         cmdFonte = r.cmdFonte; cmdTam = r.cmdTam; cmdBg = r.cmdBg;
       }
     }
@@ -337,6 +304,7 @@ ${partes.join('\n')}
     const overlay = document.createElement('div');
     overlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.85);z-index:9999;display:flex;align-items:flex-start;justify-content:center;padding:20px;overflow-y:auto;';
     overlay.setAttribute('data-overlay','true');
+    overlay.setAttribute('data-overlay-lote','true');
     const box = document.createElement('div');
     box.style.cssText = 'background:#fff;border-radius:16px;width:100%;max-width:960px;overflow:hidden;box-shadow:0 20px 60px rgba(0,0,0,0.4);margin:auto;';
     box.innerHTML = `
@@ -383,12 +351,7 @@ ${partes.join('\n')}
       const iframe = document.getElementById('comanda-iframe-batch');
       try { ajustarComandas(iframe?.contentDocument); } catch(_){}
       if (iframe) iframe.contentWindow.print();
-      // Marca todos como impressos
-      const printed = JSON.parse(localStorage.getItem('fv_printed_comanda')||'{}');
-      orderIds.forEach(id => { printed[id] = true; });
-      localStorage.setItem('fv_printed_comanda', JSON.stringify(printed));
-      S._printedComanda = printed;
-      render();
+      comandaEnviada(idsNaFolha);
     });
     const close = () => overlay.remove();
     document.getElementById('btn-close-overlay-batch')?.addEventListener('click', close);
@@ -416,6 +379,7 @@ function _printComandaInternal(orderId, opts){
     try { if (typeof toast === 'function') toast('❌ Pedido não encontrado', true); } catch(_){}
     return;
   }
+  guardarVersao(o);
   const cfg    = JSON.parse(localStorage.getItem('fv_config')||'{}');
   const layout = JSON.parse(localStorage.getItem('fv_print_layout')||'{}');
   const cor    = layout.comandaCor||'#8B2252';
@@ -1006,6 +970,15 @@ ${(() => {
         </div>
       </div>`;
     })()}
+    ${(() => {
+      const e = estadoComanda(o), pode = podeConfirmarImpressao();
+      const link = 'background:none;border:none;color:#9F1239;font-size:12px;font-weight:700;text-decoration:underline;cursor:pointer;padding:0;';
+      return `<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 20px;border-bottom:1px solid #E2E8F0;font-size:12.5px;color:#334155;">
+        <span style="width:11px;height:11px;border-radius:50%;background:${CORES_COMANDA[e].bg};flex:none;"></span>
+        <span style="flex:1;min-width:200px;">${textoComanda(o).replace(/</g,'&lt;')}</span>
+        ${!pode ? '' : e === 'falta' ? `<button id="btn-ja-impressa" style="${link}">Já foi impressa</button>` : `<button id="btn-desfazer-impressa" style="${link}">Voltar para não impressa</button>`}
+      </div>`;
+    })()}
     <div id="comanda-iframe-wrap" style="padding:16px;background:#f5f5f5;min-height:200px;">
       <div id="comanda-loading" style="padding:40px;text-align:center;color:#666;font-size:13px;">⏳ Gerando comanda...</div>
       <iframe id="comanda-iframe" style="display:none;width:100%;height:700px;border:none;border-radius:8px;background:#fff;"></iframe>
@@ -1060,9 +1033,7 @@ ${(() => {
         const w = window.open('', '_blank', 'width=900,height=700');
         if (w) { w.document.write(htmlDoc); w.document.close(); setTimeout(() => { try { ajustarComandas(w.document); } catch(_){} w.print(); }, 300); }
       }
-      S._printedComanda={...(S._printedComanda||{}),[orderId]:true};
-      localStorage.setItem('fv_printed_comanda',JSON.stringify(S._printedComanda));
-      render();
+      comandaEnviada([orderId]);
     } catch (err) {
       console.error('[printComanda] erro imprimir:', err);
       try { if (typeof toast === 'function') toast('❌ Erro ao imprimir: '+(err.message||''), true); } catch(_){}
@@ -1071,9 +1042,8 @@ ${(() => {
   document.getElementById('btn-close-overlay')?.addEventListener('click', closeOverlay);
   overlay.addEventListener('click',e=>{ if(e.target===overlay) closeOverlay(); });
 
-  S._printedComanda={...(S._printedComanda||{}),[orderId]:true};
-  localStorage.setItem('fv_printed_comanda',JSON.stringify(S._printedComanda));
-  render();
+  document.getElementById('btn-ja-impressa')?.addEventListener('click', () => perguntarImpressao([orderId]));
+  document.getElementById('btn-desfazer-impressa')?.addEventListener('click', () => { closeOverlay(); desfazerImpressao(orderId); });
 }
 
 // ── PRINT LABEL (Etiqueta) ─────────────────────────────────────

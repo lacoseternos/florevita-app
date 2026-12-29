@@ -1348,6 +1348,11 @@ function bindPageActions(){
       if(!selectedOrders.length){ toast('Selecione os pedidos na lista para imprimir as comandas'); return; }
       await printComandasBatch(idsNaOrdem());
     });
+    document.getElementById('dash-falta-imprimir')?.addEventListener('click', ()=>{ S._dashFalta = !S._dashFalta; render(); });
+    document.getElementById('btn-dash-ja-impressas')?.addEventListener('click', async ()=>{
+      if(!selectedOrders.length){ toast('Selecione os pedidos que já foram impressos'); return; }
+      (await import('./services/comandaImpressa.js')).perguntarImpressao(idsNaOrdem(), true);
+    });
     document.getElementById('btn-dash-print-cards')?.addEventListener('click', async ()=>{
       if(!selectedOrders.length){ toast('Selecione os pedidos na lista para imprimir os cart\u00f5es'); return; }
       await printCardsBatch(idsNaOrdem());

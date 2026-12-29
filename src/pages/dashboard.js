@@ -10,6 +10,7 @@ import { normalizeUnidade, labelUnidade, isAdmin, filtrarPedidosParaListagem, si
 import { agruparPorTurnoEZona, getTurnoPedido } from '../utils/zonasManaus.js';
 import { manausDateStr as _manausDateStrSrv, serverNow as _serverNowSrv } from '../services/serverClock.js';
 import { renderResumoTopo } from './meuPainel.js';
+import { estadoComanda, faltaImprimir, textoComanda, podeConfirmarImpressao, CORES_COMANDA } from '../services/comandaImpressa.js';
 import { isExpress, expressTexto } from '../utils/express.js';
 import { seloReentrega } from '../utils/taxaReentrega.js';
 
@@ -297,6 +298,9 @@ export function renderDashboard(){
     if (naLista) _qtdPag[g] = (_qtdPag[g]||0) + 1;
   });
   if(filterPayment) filtered = filtered.filter(o=>grupoPagamento(o)===filterPayment);
+  // 🖨️ Falta imprimir (Marcia 29/dez): vermelhas + amarelas
+  const qtdFalta = filtered.filter(faltaImprimir).length;
+  if(S._dashFalta) filtered = filtered.filter(faltaImprimir);
 
   // Seleção em massa por turno (Marcia 29/dez): mesma regra dos grupos da lista
   const _turnoSel = (o) => isExpress(o) ? 'express' : getTurnoPedido(o);
@@ -529,12 +533,10 @@ export function renderDashboard(){
         ${ehPrioridadeMontagemElegivel(o) ? `<button data-prio-toggle="${o._id}" title="${o.prioridadeMontagem?'Prioridade de montagem — clique para tirar':'Marcar prioridade de montagem'}" style="padding:2px 5px;font-size:15px;line-height:1;border-radius:6px;cursor:pointer;background:${o.prioridadeMontagem?'#FEF3C7':'transparent'};border:1px solid ${o.prioridadeMontagem?'#F59E0B':'#E2E8F0'};">${o.prioridadeMontagem?'⭐':'☆'}</button>` : ''}
         <button data-edit-order="${o._id}" title="Editar" class="btn btn-ghost btn-xs" style="padding:2px 4px;">&#9997;&#65039;</button>
         ${(() => {
-          // VERMELHO destacado: nao impressa | VERDE destacado: ja impressa
-          const printed = !!(S._printedComanda && S._printedComanda[o._id]);
-          const bg = printed ? '#15803D' : '#DC2626';        // verde/vermelho solido
-          const tt = printed ? 'Comanda j\u00e1 impressa (clique para reimprimir)' : 'COMANDA N\u00c3O IMPRESSA \u2014 clique para imprimir';
-          const sh = printed ? '0 2px 6px rgba(21,128,61,.4)' : '0 2px 6px rgba(220,38,38,.4)';
-          return `<button data-print-comanda="${o._id}" title="${tt}" style="padding:3px 7px;background:${bg};color:#fff;border-radius:6px;border:none;font-size:14px;font-weight:700;cursor:pointer;box-shadow:${sh};line-height:1;">\ud83d\udda8\ufe0f</button>`;
+          // Igual pra todos os logins: vermelho falta · verde confirmada · amarelo editado depois
+          const est = estadoComanda(o), c = CORES_COMANDA[est];
+          const bg = c.bg, tt = esc(textoComanda(o)), sh = '0 2px 6px ' + c.sombra;
+          return `<button data-print-comanda="${o._id}" data-estado="${est}" title="${tt}" style="padding:3px 7px;background:${bg};color:${c.cor};border-radius:6px;border:none;font-size:14px;font-weight:700;cursor:pointer;box-shadow:${sh};line-height:1;">\ud83d\udda8\ufe0f</button>`;
         })()}
         <button data-confirm="${o._id}" title="Confirmar Entrega" class="btn btn-ghost btn-xs" style="padding:2px 4px;">&#9989;</button>
         <button data-print-card="${o._id}" title="Ver Cart\u00e3o" class="btn btn-ghost btn-xs" style="padding:2px 4px;">&#128140;</button>
@@ -697,6 +699,7 @@ ${renderResumoTopo()}
       <option value="cdle" ${filterUnit==='cdle'?'selected':''}>🚚 CDLE (entregas)</option>
       <option value="novo_aleixo" ${filterUnit==='novo_aleixo'?'selected':''}>🏪 Novo Aleixo (retiradas)</option>
     </select>
+    <button type="button" id="dash-falta-imprimir" aria-pressed="${!!S._dashFalta}" title="Mostrar só as comandas que faltam imprimir" style="border:1.5px solid #DC2626;background:${S._dashFalta?'#DC2626':'#fff'};color:${S._dashFalta?'#fff':'#B91C1C'};border-radius:8px;padding:6px 12px;font-size:12px;font-weight:700;cursor:pointer;">🖨️ Falta imprimir (${qtdFalta})</button>
     <!-- Toggle Lista/Rota/Em Rota -->
     <div style="display:inline-flex;border:1px solid #E2E8F0;border-radius:8px;overflow:hidden;">
       <button type="button" class="btn btn-xs" data-dash-view="lista" style="border-radius:0;padding:5px 10px;background:${viewMode==='lista'?'#1E293B':'#fff'};color:${viewMode==='lista'?'#fff':'#64748B'};border:none;font-size:11px;font-weight:600;">📋 Lista</button>
@@ -716,6 +719,7 @@ ${renderResumoTopo()}
     <button id="btn-dash-confirm" style="background:#059669;color:#fff;border:none;border-radius:8px;padding:6px 14px;font-size:12px;font-weight:600;cursor:pointer;display:flex;align-items:center;gap:4px;">
       &#9989; Confirmar Entrega
     </button>
+    ${podeConfirmarImpressao() ? `<button id="btn-dash-ja-impressas" title="Marcar as selecionadas como já impressas" style="background:#fff;color:#15803D;border:1.5px solid #15803D;border-radius:8px;padding:5px 12px;font-size:12px;font-weight:600;cursor:pointer;">✔ Já impressas</button>` : ''}
     <span style="font-size:11px;color:#92400E;font-weight:600;">&#11088; Prioridade montagem: ${countPrioridadeMontagem()}/${MAX_PRIORIDADE_MONTAGEM}</span>
     <span id="dash-selected-count" style="font-size:12px;color:#64748B;font-weight:500;">${selCount} selecionados</span>
     <button type="button" id="btn-dash-limpar-sel" style="display:none;background:none;border:none;color:#9F1239;font-size:12px;font-weight:700;text-decoration:underline;cursor:pointer;padding:0;">Limpar</button>
@@ -746,7 +750,7 @@ ${renderResumoTopo()}
   ` : `
   <div style="text-align:center;padding:40px 20px;">
     <div style="font-size:40px;margin-bottom:12px;">&#128203;</div>
-    <div style="color:#94A3B8;font-size:14px;">Nenhum pedido para ${dateLabel.toLowerCase()}</div>
+    <div style="color:#94A3B8;font-size:14px;">${S._dashFalta ? 'Nenhuma comanda falta imprimir' : `Nenhum pedido para ${dateLabel.toLowerCase()}`}</div>
   </div>
   `}
 </div>

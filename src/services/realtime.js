@@ -107,6 +107,13 @@ export function startRealtime() {
   _es.addEventListener('order:updated', (e) => {
     try { applyOrderEvent('order:updated', JSON.parse(e.data)); } catch(_){}
   });
+  // Comanda confirmada/reaberta em outro computador (Marcia 29/dez).
+  _es.addEventListener('comanda:impressa', (e) => {
+    try {
+      const { pedidos } = JSON.parse(e.data);
+      import('./comandaImpressa.js').then(m => { if (m.aplicarComandas(pedidos)) { invalidateCache('orders'); reRender(); } }).catch(() => {});
+    } catch(_){}
+  });
   _es.addEventListener('order:deleted', (e) => {
     try { applyOrderEvent('order:deleted', JSON.parse(e.data)); } catch(_){}
   });

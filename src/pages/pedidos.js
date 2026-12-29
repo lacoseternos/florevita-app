@@ -3785,12 +3785,7 @@ export async function showEditOrderModal(orderId){
         // ── RESET do flag de impressao: pedido mudou → comanda precisa reimprimir ──
         // O icone na tabela volta a ficar VERMELHO (nao impresso), alertando
         // que a comanda atual nao reflete as alteracoes.
-        if (S._printedComanda && S._printedComanda[orderId]) {
-          delete S._printedComanda[orderId];
-          try {
-            localStorage.setItem('fv_printed_comanda', JSON.stringify(S._printedComanda));
-          } catch(_) {}
-        }
+        // Comanda: o servidor grava comandaMudouEm e o botão fica amarelo pra todas.
         // Mesmo pro cartao
         if (S._printedCard && S._printedCard[orderId]) {
           delete S._printedCard[orderId];

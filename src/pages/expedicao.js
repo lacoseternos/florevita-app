@@ -1,4 +1,5 @@
 import { S } from '../state.js';
+import { estadoComanda, textoComanda } from '../services/comandaImpressa.js';
 import { saldoAberto } from '../utils/valorFalta.js';
 import { $c, $d, sc, ini, esc, fmtOrderNum, productImgUrl } from '../utils/formatters.js';
 import { PATCH, PUT, POST } from '../services/api.js';
@@ -488,11 +489,11 @@ ${reentregaHold.length>0?`
             style="display:flex;align-items:center;gap:4px;">
             🖨️ Cartão ${S._printedCard?.[o._id]?'<span style=\"font-size:10px\">(✅ Impresso)</span>':''}
           </button>
-          <button class="btn btn-sm ${S._printedComanda?.[o._id]?'btn-green':'btn-outline'}"
+          <button class="btn btn-sm ${estadoComanda(o)==='ok'?'btn-green':'btn-outline'}"
             data-print-comanda="${o._id}"
-            title="Imprimir Comanda de Entrega"
-            style="display:flex;align-items:center;gap:4px;">
-            🖨️ Comanda ${S._printedComanda?.[o._id]?'<span style=\"font-size:10px\">(✅ Impresso)</span>':''}
+            title="${esc(textoComanda(o))}"
+            style="display:flex;align-items:center;gap:4px;${estadoComanda(o)==='mudou'?'background:#FACC15;color:#422006;border-color:#CA8A04;':''}">
+            🖨️ Comanda ${({ok:'<span style="font-size:10px">(✅ Impresso)</span>',mudou:'<span style="font-size:10px">(editado, reimprimir)</span>'})[estadoComanda(o)]||''}
           </button>
         </div>
 
@@ -1167,15 +1168,15 @@ export async function showReentregaModal(orderId){
         payload.deliveryReference    = novoEnd.ref;
         payload.deliveryAddress      = `${novoEnd.rua}, ${novoEnd.numero} - ${novoEnd.bairro}`;
       }
-      await PUT('/orders/' + orderId, payload);
+      const salvo = await PUT('/orders/' + orderId, payload);
 
-      // Atualiza local
+      // Atualiza local (comandaMudouEm: a comanda antiga fica amarela pra todas)
       Object.assign(o, payload);
+      if (salvo?.comandaMudouEm) o.comandaMudouEm = salvo.comandaMudouEm;
 
       // Marcia (jul/2026): a reentrega gera uma comanda NOVA e destacada.
       // Antes o botao continuava "✅ Impresso" mesmo com endereco novo e
       // ninguem era avisado de reimprimir.
-      try { if (S._printedComanda) delete S._printedComanda[orderId]; } catch(_){}
 
       S._modal = '';
       render();
