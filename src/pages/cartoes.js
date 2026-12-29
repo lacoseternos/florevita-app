@@ -317,6 +317,7 @@ function _getConfigFormato(formatoId) {
 const BACKEND_KEY = 'cartoes_config';
 let _lastSyncAt = 0;          // timestamp do ultimo fetch
 let _isSyncing = false;       // anti-corrida
+let _modelosOk = false;       // já recebeu do servidor os modelos salvos?
 let _lastSavedBuffer = null;  // pra ignorar o proprio echo logo apos save
 const SYNC_THROTTLE_MS = 5 * 1000;  // 5s (antes 15s — propagacao mais rapida)
 // Cache em memoria das configs do backend — populado pelo sync.
@@ -355,7 +356,15 @@ function _freeLocalSpace() {
   return bytesFreed;
 }
 
-async function _saveConfigFormato(formatoId, cfg) {
+// Um salvamento por vez: cada um regrava o conjunto todo, e dois juntos faziam
+// o último apagar o anterior (29/dez: a imagem trocada sumiu assim).
+let _filaSave = Promise.resolve();
+function _saveConfigFormato(formatoId, cfg) {
+  const p = _filaSave.then(() => _salvarConfigAgora(formatoId, cfg));
+  _filaSave = p.catch(() => {});
+  return p;
+}
+async function _salvarConfigAgora(formatoId, cfg) {
   // Marcia (02/jun/2026 v3): backend PRIMEIRO (source of truth, 25MB de
   // limite). localStorage vira cache opcional — se nao couber, tudo bem,
   // backend tem e o sync vai re-popular nas proximas renders.
@@ -371,7 +380,8 @@ async function _saveConfigFormato(formatoId, cfg) {
   if (_isAdmin()) {
     try {
       const { PUT, GET } = await import('../services/api.js');
-      const atual = await GET('/settings/' + BACKEND_KEY).catch(() => null);
+      // Se a leitura falhar, NÃO salva: gravaria por cima dos outros modelos.
+      const atual = await GET('/settings/' + BACKEND_KEY);
       const merged = (atual && atual.value && typeof atual.value === 'object') ? { ...atual.value } : {};
       merged[formatoId] = cfg;
       await PUT('/settings/' + BACKEND_KEY, { value: merged });
@@ -480,7 +490,9 @@ export async function syncCartoesConfigFromBackend() {
             catch(_) { /* quota — ignora, memoria ja tem */ }
           }
         }
-        if (changed) {
+        const primeira = !_modelosOk;
+        _modelosOk = true;
+        if (changed || primeira) {
           // Marcia (18/jun/2026): NAO re-renderiza enquanto o admin esta
           // editando a aba Configuracoes — o re-render reseta
           // S._cartCfgBuffer e apagava as alteracoes em andamento (a pessoa
@@ -488,7 +500,7 @@ export async function syncCartoesConfigFromBackend() {
           // ao valor antigo). A memoria ja foi atualizada acima; a tela so
           // sera atualizada quando a pessoa sair da edicao.
           const editandoConfigs = (S._cartTab === 'configs');
-          if (!editandoConfigs) {
+          if (!editandoConfigs || primeira) {
             try { (await import('../main.js')).render?.(); } catch (_) {}
           }
         }
@@ -1520,6 +1532,14 @@ function renderTabConfigs() {
     ['negrito','Negrito'],['italico','Itálico'],['sublinhado','Sublinhado'],['cor','Cor destacada'],
   ];
 
+  // Sem os modelos do servidor, a tela mostraria o padrão e salvar apagaria o
+  // modelo da loja (aconteceu em 29/dez). Espera chegar.
+  if (!_modelosOk) {
+    syncCartoesConfigFromBackend();
+    setTimeout(() => { if (!_modelosOk && S._cartTab === 'configs') syncCartoesConfigFromBackend(); }, 6000);
+    return '<div class="card" style="text-align:center;padding:40px;color:#64748B;">⏳ Carregando os modelos salvos…</div>';
+  }
+
   return `
 <div style="display:grid;grid-template-columns:1fr 400px;gap:18px;align-items:start;">
   <div>
@@ -2060,7 +2080,7 @@ export function bindCartoesEvents() {
 
 // ── BIND DA ABA CONFIGURACOES ────────────────────────────────
 function bindConfigsEvents(render) {
-  if (!_isAdmin()) return;
+  if (!_isAdmin() || !_modelosOk) return;
   _bindImagemDicas(render);
 
   document.querySelectorAll('[data-cart-cfg-formato]').forEach(b => {
