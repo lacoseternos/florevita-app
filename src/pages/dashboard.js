@@ -7,7 +7,7 @@ import { PATCH, PUT } from '../services/api.js';
 import { can, getColabs, findColab } from '../services/auth.js';
 import { recarregarDados, invalidateCache } from '../services/cache.js';
 import { normalizeUnidade, labelUnidade, isAdmin, filtrarPedidosParaListagem, siglaUnidade } from '../utils/unidadeRules.js';
-import { ZONAS_MANAUS, bairrosAgrupados, agruparEroteirizar, agruparPorTurnoEZona, resolveZona, TURNOS, getTurnoPedido } from '../utils/zonasManaus.js';
+import { agruparPorTurnoEZona, getTurnoPedido } from '../utils/zonasManaus.js';
 import { manausDateStr as _manausDateStrSrv, serverNow as _serverNowSrv } from '../services/serverClock.js';
 import { renderResumoTopo } from './meuPainel.js';
 import { isExpress, expressTexto } from '../utils/express.js';
@@ -252,8 +252,6 @@ export function renderDashboard(){
   const filterStatus = S._dashStatus||'';
   const filterPayment = S._dashPayment||'';
   const filterUnit = S._dashUnit||'';
-  const filterBairro = S._dashBairro||'';      // bairro especifico
-  const filterZona = S._dashZona||'';          // zona (Bairros Proximos)
   const viewMode = S._dashView||'lista';       // 'lista' | 'rota' | 'emrota' | 'montarrotas'
 
   // Pedidos ENTREGUES saem da visao do Dashboard (ficam disponiveis em
@@ -263,8 +261,19 @@ export function renderDashboard(){
   // Marcia (25/mai/2026): aba 'Em Rota' isola "Saiu p/ entrega". As outras
   // 2 abas (Lista/Rota Sugerida) EXCLUEM esses pedidos — ja estao na rua,
   // nao precisam aparecer nas rotas sugeridas.
+  // Filtros (Marcia 29/dez): CDLE = tudo que é entrega; Novo Aleixo = tudo que
+  // é retirada (e balcão). Pagamento = o STATUS, não a forma.
+  const unidadeFiltro = (o) => /delivery|entrega/i.test(String(o.type || o.tipo || 'Delivery')) ? 'cdle' : 'novo_aleixo';
+  const grupoPagamento = (o) => ({
+    'Aprovado':'aprovado', 'Pago na Entrega':'aprovado',
+    'Comprov. Enviado':'comprovante', 'Ag. Comprovante':'comprovante',
+    'Cancelado':'cancelado', 'Negado':'cancelado', 'Extornado':'estornado',
+  })[normalizePaymentStatus(o.paymentStatus)] || 'aguardando';
   let filtered;
-  if (viewMode === 'emrota') {
+  if (filterPayment === 'cancelado' || filterPayment === 'estornado') {
+    // Só neste filtro os pedidos cancelados aparecem na lista.
+    filtered = todayOrders.slice();
+  } else if (viewMode === 'emrota') {
     filtered = todayOrders.filter(o => o.status === 'Saiu p/ entrega');
   } else {
     filtered = todayOrders.filter(o => o.status !== 'Entregue' && o.status !== 'Cancelado' && o.status !== 'Saiu p/ entrega');
@@ -278,15 +287,16 @@ export function renderDashboard(){
     });
   }
   if(filterStatus) filtered = filtered.filter(o=>o.status===filterStatus);
-  if(filterPayment) filtered = filtered.filter(o=>(o.payment||o.paymentMethod||o.formaPagamento||'')=== filterPayment);
-  if(filterUnit) filtered = filtered.filter(o=>o.unit===filterUnit);
-  if(filterBairro) {
-    const fb = filterBairro.toLowerCase();
-    filtered = filtered.filter(o => (o.deliveryNeighborhood||o.deliveryZone||'').toLowerCase() === fb);
-  }
-  if(filterZona) {
-    filtered = filtered.filter(o => resolveZona(o) === filterZona);
-  }
+  if(filterUnit) filtered = filtered.filter(o=>unidadeFiltro(o)===filterUnit);
+  // Quantidade de cada status ao lado do nome, já com os outros filtros aplicados
+  const _qtdPag = {};
+  const _nosOutros = (o) => (!filterUnit || unidadeFiltro(o)===filterUnit) && (!filterStatus || o.status===filterStatus);
+  todayOrders.filter(_nosOutros).forEach(o => {
+    const g = grupoPagamento(o);
+    const naLista = g==='cancelado' || g==='estornado' || (viewMode==='emrota' ? o.status==='Saiu p/ entrega' : !['Entregue','Cancelado','Saiu p/ entrega'].includes(o.status));
+    if (naLista) _qtdPag[g] = (_qtdPag[g]||0) + 1;
+  });
+  if(filterPayment) filtered = filtered.filter(o=>grupoPagamento(o)===filterPayment);
 
   // Seleção em massa por turno (Marcia 29/dez): mesma regra dos grupos da lista
   const _turnoSel = (o) => isExpress(o) ? 'express' : getTurnoPedido(o);
@@ -679,43 +689,13 @@ ${renderResumoTopo()}
       <!-- Cancelados continuam contabilizados no card de metrica acima, so somem da LISTA. -->
     </select>
     <select class="fi" id="dash-filter-payment" style="width:auto;min-width:150px;border:1px solid #E2E8F0;border-radius:8px;font-size:12px;">
-      <option value="">Todos Pagamentos</option>
-      <option ${filterPayment==='Pix'?'selected':''}>Pix</option>
-      <option ${filterPayment==='Link'?'selected':''}>Link</option>
-      <option ${filterPayment==='Cart\u00e3o'?'selected':''}>Cart\u00e3o</option>
-      <option ${filterPayment==='Dinheiro'?'selected':''}>Dinheiro</option>
-      <option ${filterPayment==='Pagar na Entrega'?'selected':''}>Pagar na Entrega</option>
-      <option ${filterPayment==='Bemol'?'selected':''}>Bemol</option>
-      <option ${filterPayment==='Giuliana'?'selected':''}>Giuliana</option>
-      <option ${filterPayment==='iFood'?'selected':''}>iFood</option>
-      <option ${filterPayment==='PayPal'?'selected':''}>PayPal</option>
+      <option value="">Todos os pagamentos</option>
+      ${[['aprovado','✅ Aprovado'],['aguardando','⏳ Aguardando pagamento'],['comprovante','🧾 Comprovante a conferir'],['cancelado','❌ Cancelado'],['estornado','↩️ Estornado']].map(([k,l])=>`<option value="${k}" ${filterPayment===k?'selected':''}>${l} (${_qtdPag[k]||0})</option>`).join('')}
     </select>
     <select class="fi" id="dash-filter-unit" style="width:auto;min-width:130px;border:1px solid #E2E8F0;border-radius:8px;font-size:12px;">
-      <option value="">Todas Unidades</option>
-      <option ${filterUnit==='CDLE'?'selected':''}>CDLE</option>
-      <option value="Loja Novo Aleixo" ${filterUnit==='Loja Novo Aleixo'?'selected':''}>N. Aleixo</option>
-      <option value="Loja Allegro Mall" ${filterUnit==='Loja Allegro Mall'?'selected':''}>Allegro</option>
-    </select>
-    <!-- Filtro por Bairro especifico -->
-    <select class="fi" id="dash-filter-bairro" style="width:auto;min-width:160px;border:1px solid #E2E8F0;border-radius:8px;font-size:12px;">
-      <option value="">📍 Todos os Bairros</option>
-      ${(()=>{
-        const grupos = bairrosAgrupados(todayOrders);
-        return Object.entries(grupos).map(([zona, bairros]) => `
-          <optgroup label="${ZONAS_MANAUS[zona].label}">
-            ${bairros.map(b => `<option value="${b.toLowerCase()}" ${filterBairro.toLowerCase()===b.toLowerCase()?'selected':''}>${b}</option>`).join('')}
-          </optgroup>
-        `).join('');
-      })()}
-    </select>
-    <!-- Filtro por Zona (Bairros Proximos) -->
-    <select class="fi" id="dash-filter-zona" style="width:auto;min-width:180px;border:1px solid var(--rose);border-radius:8px;font-size:12px;font-weight:600;background:#FFF7F7;">
-      <option value="">🗺️ Bairros Próximos (Zona)</option>
-      ${Object.entries(ZONAS_MANAUS).map(([k, z]) => {
-        const count = todayOrders.filter(o => resolveZona(o) === k).length;
-        if (count === 0) return '';
-        return `<option value="${k}" ${filterZona===k?'selected':''}>${z.label} (${count})</option>`;
-      }).join('')}
+      <option value="">Todas as unidades</option>
+      <option value="cdle" ${filterUnit==='cdle'?'selected':''}>🚚 CDLE (entregas)</option>
+      <option value="novo_aleixo" ${filterUnit==='novo_aleixo'?'selected':''}>🏪 Novo Aleixo (retiradas)</option>
     </select>
     <!-- Toggle Lista/Rota/Em Rota -->
     <div style="display:inline-flex;border:1px solid #E2E8F0;border-radius:8px;overflow:hidden;">
