@@ -254,9 +254,11 @@ export async function pollData(){
     // baixar catalogo inteiro com base64. Antes: 5 admins × catalogo
     // ~3MB cada poll = 15MB outbound a cada 32s. Render free banda
     // estourava no pico.
+    // 29/dez/2026: limite 500 → 2000. A lista já vem sem fotos, e com 506 produtos
+    // os 6 mais antigos sumiam das telas poucos segundos depois de abrir.
     if(_pollCount%4===0 || (_pollCount===1 && S.products.length===0)){
       const [products, stock] = await Promise.all([
-        GET('/products?limit=500').catch(()=>null),
+        GET('/products?limit=2000').catch(()=>null),
         GET('/stock/moves?limit=500').catch(()=>null),
       ]);
       if(products && products.length > 0){

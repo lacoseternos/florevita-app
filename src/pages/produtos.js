@@ -1,6 +1,7 @@
 import { S } from '../state.js';
 import { $c, emoji, esc } from '../utils/formatters.js';
 import { GET, POST, PUT, DELETE, PATCH } from '../services/api.js';
+import { casaProduto } from '../utils/buscaProduto.js';
 import { normalizeName } from '../utils/normalizeName.js';
 
 // ── HELPER: redimensiona imagem ANTES de virar base64 ─────────
@@ -244,13 +245,7 @@ export function renderProdutos(){
   const catFilter = S._prodCat || '';
   const statusFilter = S._prodStatus || '';
   const filtered = S.products.filter(p => {
-    if (hasQ) {
-      const nome = (p.name||p.nome||'').toLowerCase();
-      if (nome.indexOf(q) === -1) {
-        const sku = String(p.sku||p.code||'').toLowerCase();
-        if (sku.indexOf(q) === -1) return false;
-      }
-    }
+    if (hasQ && !casaProduto(p, q)) return false;
     if (catFilter) {
       const cats = Array.isArray(p.categories) ? p.categories : [p.category||p.categoria].filter(Boolean);
       if (!cats.includes(catFilter)) return false;
@@ -743,6 +738,7 @@ export async function showNewProductModal(prod=null){
         Escolha produtos que <strong>já existem</strong> (ex.: a caixa de brigadeiros). A quantidade é <strong>por unidade vendida</strong>.
       </div>
       <div id="mp-insumos-list"></div>
+      ${(prod?.escolhaNoPronto||[]).map(e=>`<div style="font-size:12px;color:#9A3412;font-weight:700;margin-top:6px;">❓ ${Number(e.qty)||0}x ${esc(e.nome||'')}: quem marcar o pedido como pronto escolhe qual foi usado.</div>`).join('')}
       <button type="button" class="btn btn-ghost btn-sm" id="btn-add-insumo" style="margin-top:8px;">+ Adicionar item</button>
     </div>
   </div>
@@ -882,8 +878,7 @@ export async function showNewProductModal(prod=null){
       if (q.length < 2) { results.style.display = 'none'; return; }
       const achados = (S.products||[])
         .filter(x => String(x._id) !== String(prod?._id || ''))
-        .filter(x => String(x.name||'').toLowerCase().includes(q)
-                  || String(x.code||x.sku||'').toLowerCase().includes(q))
+        .filter(x => casaProduto(x, q))
         .slice(0, 20);
       results.innerHTML = achados.length
         ? achados.map(p => `<div data-pick-id="${p._id}" style="display:flex;align-items:center;gap:8px;padding:6px 8px;cursor:pointer;border-bottom:1px solid var(--border);">${_insumoCard(p)}</div>`).join('')

@@ -66,10 +66,18 @@ function _stripUserFotos(users) {
     return out;
   });
 }
+// Produtos sem as fotos em base64 (a tela busca de novo): cabem todos no aparelho.
+function _produtosLeves(lista) {
+  return (lista || []).map(p => {
+    const { images, image, imagem, ...resto } = p;
+    const link = [imagem, image].find(x => typeof x === 'string' && x && !x.startsWith('data:'));
+    return link ? { ...resto, imagem: link } : resto;
+  });
+}
 export function saveCachedData(){
   try{
     const snapshot = {
-      products: S.products.slice(0, 300), // limit cached products
+      products: _produtosLeves(S.products), // todos (300 escondia os mais antigos até o servidor responder)
       orders:   S.orders.slice(0, 200),
       clients:  S.clients.slice(0, 300),
       users:    _stripUserFotos(S.users),
@@ -80,7 +88,7 @@ export function saveCachedData(){
     // localStorage cheio: tenta salvar versão reduzida
     try{
       localStorage.setItem('fv_data_cache', JSON.stringify({
-        products: S.products.slice(0,50),
+        products: _produtosLeves(S.products),
         orders:   S.orders.slice(0,50),
         clients:  S.clients.slice(0,50),
         savedAt:  Date.now(),

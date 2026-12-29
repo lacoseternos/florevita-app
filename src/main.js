@@ -1250,6 +1250,8 @@ function bindPageActions(){
           } catch(err){ if(order) order.status=statusAntigo; sel.value=statusAntigo; render(); toast('❌ Erro ao cancelar: '+(err.message||''), true); }
           return;
         }
+        const escolha = await (await import('./services/escolhaPronto.js')).escolherNoPronto(order, newStatus);
+        if (!escolha) { sel.value = statusAntigo; return; }
         // 1) UI imediata
         if(order) order.status = newStatus;
         invalidateCache('orders');
@@ -1258,6 +1260,7 @@ function bindPageActions(){
         // 2) Persiste em background — reverte se falhar
         try {
           await PATCH('/orders/'+id+'/status', {status: newStatus});
+          escolha.gravar();
         } catch(err) {
           if(order) order.status = statusAntigo;
           render();
@@ -3854,6 +3857,8 @@ function bindPageActions(){
           if (!rC) { sel.value = antigo; return; }
           _motivoCancel = rC.motivo;
         }
+        const escolha = await (await import('./services/escolhaPronto.js')).escolherNoPronto(order, novo);
+        if (!escolha) { sel.value = antigo; return; }
         // 1) UI imediata
         S.orders = S.orders.map(x => x._id === orderId ? { ...x, status: novo, ...(_motivoCancel ? { motivoCancelamento:_motivoCancel, canceladoEm:new Date().toISOString() } : {}) } : x);
         const updated = S.orders.find(x => x._id === orderId);
@@ -3881,6 +3886,7 @@ function bindPageActions(){
             await PUT('/orders/' + orderId, { status:'Cancelado', motivoCancelamento:_motivoCancel, canceladoEm:new Date().toISOString(), canceladoPor:(S.user?.name||S.user?.nome||'') });
           } else {
             await PATCH('/orders/' + orderId + '/status', { status: novo });
+            escolha.gravar();
           }
         } catch (err) {
           console.error('[ped-status] PATCH falhou, revertendo:', err);

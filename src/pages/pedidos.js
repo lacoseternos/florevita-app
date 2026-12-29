@@ -22,6 +22,7 @@ function horarioEntrega(o) {
   if (ini && fim) return `${ini} - ${fim}`;
   return ini || String(o?.scheduledPeriod || '');
 }
+import { escolherNoPronto } from '../services/escolhaPronto.js';
 import { seloReentrega } from '../utils/taxaReentrega.js';
 
 // ── VALOR DO ITEM — tolerante ao campo (CORRIGE "item não conta no total") ──
@@ -1405,6 +1406,7 @@ export async function advanceOrder(id){
   const nxt={'Aguardando':'Em preparo','Em preparo':'Pronto','Pronto':'Saiu p/ entrega','Saiu p/ entrega':'Entregue'};
   // Balcão não sai pra entrega: pronto → entregue ao cliente na hora (Marcia 17/nov).
   const ns=(o.type==='Balcão'&&o.status==='Pronto')?'Entregue':nxt[o.status];if(!ns)return toast('Pedido já finalizado');
+  const escolha = await escolherNoPronto(o, ns); if (!escolha) return;
   const statusAntigo = o.status;
   // 1) UI imediata. Ao ficar PRONTO, sai da prioridade de montagem (libera
   // vaga) — o backend também limpa; aqui é só pra UI refletir na hora.
@@ -1424,6 +1426,7 @@ export async function advanceOrder(id){
   // 2) Persiste em background — reverte se falhar
   try{
     await PATCH('/orders/'+id+'/status',{status:ns});
+    escolha.gravar();
     // Marcia (25/nov): pronto em 0–3 min depois de iniciar? confirma ou corrige o tempo.
     if (ns === 'Pronto' && o.producaoIniciadaEm) {
       const min = (Date.now() - new Date(o.producaoIniciadaEm).getTime()) / 60000;
@@ -3763,12 +3766,15 @@ export async function showEditOrderModal(orderId){
 
       // Marcia 09/dez: mostra o que mudou e pede confirmação antes de salvar.
       if (!(await _confirmarAlteracoesPedido(o, payload))) return;
+      const escolha = await escolherNoPronto({ ...o, items: payload.items || o.items, unit: payload.unit || o.unit }, payload.status);
+      if (!escolha) return;
 
       S._modal=''; S.loading=true; try{render();}catch(e){}
       try{
         const updated = await PUT('/orders/'+orderId, payload).catch(async()=>{
           return await PATCH('/orders/'+orderId, payload);
         });
+        escolha.gravar();
         // Atualiza estado local com TODOS os campos novos + marca como editado
         const orderModified = { ...payload, ...(updated||{}), _lastEditedAt: new Date().toISOString() };
         S.orders=S.orders.map(x=>x._id===orderId?{...x,...orderModified}:x);

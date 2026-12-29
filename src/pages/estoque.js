@@ -1,3 +1,4 @@
+import { casaProduto } from '../utils/buscaProduto.js';
 import { S } from '../state.js';
 import { $c, $d, esc } from '../utils/formatters.js';
 import { GET, POST, PUT, PATCH } from '../services/api.js';
@@ -134,7 +135,7 @@ export function renderEstoque(){
   // Filtros da Posição
   let filtered = base.slice();
   const q = (S._stockSearch||'').trim().toLowerCase();
-  if(q) filtered = filtered.filter(p => (p.name||'').toLowerCase().includes(q) || (p.code||'').toLowerCase().includes(q) || (p.sku||'').toLowerCase().includes(q));
+  if(q) filtered = filtered.filter(p => casaProduto(p, q));
   const cat = S._stockCat||'';
   if(cat) filtered = filtered.filter(p=>(p.category||'')===cat || (Array.isArray(p.categories) && p.categories.includes(cat)));
   const st = S._stockStatus||'';
@@ -475,9 +476,7 @@ function _getAdjustTargets(){
   const q = (S._stockSearch||'').trim().toLowerCase();
   if(q){
     filtered = filtered.filter(p =>
-      (p.name||'').toLowerCase().includes(q) ||
-      (p.code||'').toLowerCase().includes(q) ||
-      (p.sku||'').toLowerCase().includes(q)
+      casaProduto(p, q)
     );
   }
   const cat = S._stockCat||'';
