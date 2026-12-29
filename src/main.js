@@ -79,7 +79,7 @@ import { renderExpedicao, showConfirmDeliveryModal, getEntregadores, bindExpedic
 import { renderPonto, bindPontoEvents } from './pages/ponto.js';
 import { renderFinanceiro, showFinModal } from './pages/financeiro.js';
 import { renderCaixa, bindCaixaEvents } from './pages/caixa.js';
-import { renderRelatorios, exportAltaDemandaCSV, SECOES_RELATORIO } from './pages/relatorios.js';
+import { renderRelatorios, exportAltaDemandaCSV, linhasItensCombo, SECOES_RELATORIO } from './pages/relatorios.js';
 import { renderAlertas, bindAlertasActions } from './pages/alertas.js';
 import { renderUsuarios, showNewUserModal, showEditUserModal, saveUser, deleteUser, confirmDeleteUser, toggleUserActive } from './pages/usuarios.js';
 import { renderColaboradores, showColabModal, deleteColab, syncColabToBackend, syncAllColabs } from './pages/colaboradores.js';
@@ -235,6 +235,9 @@ function showReciboPeriodoModal(presetInicial) {
   const secIniciais = (Array.isArray(_savedSec) && _savedSec.length)
     ? _savedSec.filter(k => _allKeys.includes(k))
     : _allKeys.slice();
+
+  // Seção nova (29/dez/2026): entra marcada uma vez pra quem já tinha seleção salva.
+  if (!localStorage.getItem('fv_rel_itens_combo') && !secIniciais.includes('itensCombo')) secIniciais.push('itensCombo');
 
   const st = {
     preset: presetInicial || 'mes',
@@ -393,11 +396,17 @@ function showReciboPeriodoModal(presetInicial) {
           return;
         }
         // Salva a seleção de seções pra próxima vez
-        try { localStorage.setItem('fv_rel_secoes', JSON.stringify(st.secoes)); } catch(_){}
+        try { localStorage.setItem('fv_rel_secoes', JSON.stringify(st.secoes)); localStorage.setItem('fv_rel_itens_combo', '1'); } catch(_){}
         // Garante que tem pedidos do periodo carregados (igual relatorios)
         try {
           toast('⏳ Carregando pedidos do período...');
-          const arr = await (await import('./services/api.js')).GET(`/orders?from=${st.from}&to=${st.to}&limit=5000`);
+          // Por venda E por entrega: “Produtos entregues” precisa do que foi comprado antes.
+          const { GET: _get } = await import('./services/api.js');
+          const [porVenda, porEntrega] = await Promise.all([
+            _get(`/orders?from=${st.from}&to=${st.to}&limit=5000`),
+            _get(`/orders?scheduledFrom=${st.from}&scheduledTo=${st.to}&limit=5000`).catch(() => []),
+          ]);
+          const arr = [...(Array.isArray(porVenda) ? porVenda : []), ...(Array.isArray(porEntrega) ? porEntrega : [])];
           if (Array.isArray(arr) && arr.length) {
             const byId = new Map();
             for (const o of (S.orders || [])) { if (o?._id) byId.set(String(o._id), o); }
@@ -2610,6 +2619,10 @@ function bindPageActions(){
     document.getElementById('rel-prod-cat')?.addEventListener('change', e=>{ S._relProdCat = e.target.value; render(); });
     document.getElementById('rel-prod-zero')?.addEventListener('change', e=>{ S._relProdZero = e.target.checked; render(); });
     { const s = document.getElementById('rel-prod-search'); if (s) { let _t; s.addEventListener('input', ()=>{ S._relProdSearch = s.value; clearTimeout(_t); _t = setTimeout(()=>{ render(); const ns = document.getElementById('rel-prod-search'); if (ns){ ns.focus(); try{ ns.setSelectionRange(ns.value.length, ns.value.length); }catch(_){} } }, 350); }); } }
+
+    document.querySelectorAll('[data-rel-prod-view]').forEach(b=>{b.onclick=()=>{S._relProdView=b.dataset.relProdView;render();};});
+    document.getElementById('rel-it-base')?.addEventListener('change', e=>{ S._relItBase = e.target.value; render(); });
+    document.getElementById('rel-it-csv')?.addEventListener('click', ()=>{ const r = linhasItensCombo(); if (r) _chaoCSVDownload(r.linhas, r.nome); });
 
     // ── Botao "Recibo Detalhado" — gera PDF imprimivel por periodo ──
     document.getElementById('btn-rel-recibo')?.addEventListener('click', ()=>{

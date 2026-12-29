@@ -296,6 +296,9 @@ export async function loadData(){
   if(Array.isArray(orders))  {
     // Marcia (30/mai/2026): sem filtro de unidade no carregamento.
     S.orders = mergeDriverAssignments(orders);
+    // A lista foi trocada: Relatórios precisa buscar o período de novo (senão os
+    // totais ficavam só com os pedidos recentes quando a página abria direto lá).
+    S._relOrdersFetchedKey = S._relPrevFetchedKey = S._relEntKey = null;
   }
   if(Array.isArray(clients)) S.clients = clients;
   if(Array.isArray(users)){

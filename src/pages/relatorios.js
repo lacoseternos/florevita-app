@@ -1,5 +1,7 @@
 import { formasDoPedido, somarPorForma } from '../utils/formasPagamento.js';
 import { S } from '../state.js';
+import { nomeUnico, saidaDeItens } from '../utils/itensCombo.js';
+import { casaProduto } from '../utils/buscaProduto.js';
 import { $c, $d, $dManaus, sc, rolec, ini, segc, esc, fmtOrderNum, dataEntregaRef, entregaFutura, ymdManaus } from '../utils/formatters.js';
 import { GET, PUT } from '../services/api.js';
 import { toast, searchOrders, renderOrderSearchBar } from '../utils/helpers.js';
@@ -258,6 +260,7 @@ export const SECOES_RELATORIO = [
   { key:'tipo',         label:'🚚 Tipo (entrega/retirada/balcão)' },
   { key:'produtos',     label:'🌹 Produtos vendidos (por pedido)' },
   { key:'produtosEntregues', label:'📦 Produtos entregues (saíram do estoque)' },
+  { key:'itensCombo',   label:'🍫 Itens avulsos + dentro dos combos (Ferrero, balão…)' },
   { key:'vendedores',   label:'🧑‍💼 Vendedores' },
   { key:'montadores',   label:'🎀 Montadores' },
   { key:'expedidores',  label:'📦 Expedidores' },
@@ -271,6 +274,12 @@ export const SECOES_RELATORIO = [
   { key:'vendasDet',    label:'📋 Lista de vendas (detalhada)' },
   { key:'cancelados',   label:'❌ Cancelados' },
 ];
+
+const _emTxt = (x) => x.em.map(([n, q]) => `${n} (${q})`).join(', ');
+const _tabelaItensPdf = (itens) => `<table>
+  <thead><tr><th>Item</th><th style="text-align:center;">Avulsos</th><th style="text-align:center;">Em combos</th><th style="text-align:center;">Total</th><th>Em quais combos</th></tr></thead>
+  <tbody>${itens.map(x => `<tr><td><strong>${esc(x.nome)}</strong></td><td style="text-align:center;">${x.avulso}</td><td style="text-align:center;">${x.combo}</td><td style="text-align:center;"><strong>${x.total}</strong></td><td class="small">${esc(_emTxt(x)) || '—'}</td></tr>`).join('')}</tbody>
+</table>`;
 
 // comissoes: lista de GET /comissoes/periodo (função única) — quando vem, os
 // valores a pagar dos entregadores saem dela (não do cálculo local).
@@ -351,26 +360,28 @@ export function gerarReciboPeriodo({ from, to, unit, label, tab, secoes, comisso
   // Produtos mais vendidos
   const byProd = {};
   validos.forEach(o => (o.items||[]).forEach(i => {
-    const n = i.name || '—';
+    const n = nomeUnico(i.name);
     if (!byProd[n]) byProd[n] = { qty:0, rev:0 };
     byProd[n].qty += (i.qty||1);
     byProd[n].rev += (Number(i.totalPrice)||(Number(i.unitPrice||i.price||0)*Number(i.qty||1)));
   }));
-  const topProd = Object.entries(byProd).sort((a,b)=>b[1].rev-a[1].rev).slice(0,15);
+  const topProd = Object.entries(byProd).sort((a,b)=>b[1].rev-a[1].rev); // todos; o "Top 15" corta no bloco
 
   // Produtos ENTREGUES no período (o que SAIU DO ESTOQUE) — filtra pela
   // DATA DE ENTREGA (dataEntregaRef), não pela data do pedido. Assim um
   // pedido feito ontem e entregue hoje conta como saída de HOJE.
   const byProdEnt = {};
   let qtdPedEntregues = 0;
+  const pedEntregues = [];
   (S.orders || []).forEach(o => {
     if (!o || o.status !== 'Entregue') return;
     if (unit && unidadeDeVenda(o) !== unit) return;
     const dEnt = _toDate(dataEntregaRef(o));
     if (!(dEnt >= from && dEnt <= to)) return;
     qtdPedEntregues++;
+    pedEntregues.push(o);
     (o.items || []).forEach(i => {
-      const n = i.name || '—';
+      const n = nomeUnico(i.name);
       if (!byProdEnt[n]) byProdEnt[n] = { qty:0, rev:0 };
       byProdEnt[n].qty += (i.qty || 1);
       byProdEnt[n].rev += (Number(i.totalPrice) || (Number(i.unitPrice||i.price||0) * Number(i.qty||1)));
@@ -651,6 +662,17 @@ export function gerarReciboPeriodo({ from, to, unit, label, tab, secoes, comisso
         </tbody>
       </table>`}
     </div>`;
+
+  // Itens que saíram: avulsos + dentro dos combos (mesmos pedidos entregues)
+  const blocoItensCombo = () => {
+    const itens = saidaDeItens(pedEntregues, S.products, S.stockMoves);
+    return `
+    <h2>🍫 Itens que Saíram: Avulsos + Dentro dos Combos <span class="badge">entregues</span></h2>
+    <div class="box">
+      <div class="small" style="margin-bottom:8px;">Pela <strong>data de entrega</strong>. “Em combos” é o item que foi dentro de um buquê, cesta ou kit.</div>
+      ${itens.length===0?`<div class="small">Nenhum item no período.</div>`:_tabelaItensPdf(itens)}
+    </div>`;
+  };
 
   // Pagamentos aprovados MANUALMENTE (por atendente, não pelo Mercado Pago auto)
   const blocoAprovacoesManuais = () => {
@@ -1062,9 +1084,9 @@ export function gerarReciboPeriodo({ from, to, unit, label, tab, secoes, comisso
   };
 
   const TAB_INFO = {
-    geral:        { sub:'Relatório Geral Detalhado',        body: blocoPagto() + blocoCanais() + blocoDias() + blocoUnidade() + blocoPagtoXUnidade() + blocoTipo() + blocoProdutos(15) + blocoProdutosEntregues() + blocoVendedores() + blocoMontadores() + blocoExpedidores() + blocoEntregadores() + blocoTempos() + blocoFinanceiro() + blocoAprovacoesManuais() + blocoReentregas() + blocoDescontos() + blocoVendasDetalhadas() + blocoCancelados() },
+    geral:        { sub:'Relatório Geral Detalhado',        body: blocoPagto() + blocoCanais() + blocoDias() + blocoUnidade() + blocoPagtoXUnidade() + blocoTipo() + blocoProdutos(15) + blocoProdutosEntregues() + blocoItensCombo() + blocoVendedores() + blocoMontadores() + blocoExpedidores() + blocoEntregadores() + blocoTempos() + blocoFinanceiro() + blocoAprovacoesManuais() + blocoReentregas() + blocoDescontos() + blocoVendasDetalhadas() + blocoCancelados() },
     usuarios:     { sub:'Relatório por Usuário',            body: blocoVendedores() + blocoMontadores() + blocoExpedidores() },
-    produtos:     { sub:'Relatório de Produtos',            body: blocoProdutosCompleto() + blocoVendasDetalhadas() },
+    produtos:     { sub:'Relatório de Produtos',            body: blocoProdutosCompleto() + blocoProdutosEntregues() + blocoItensCombo() + blocoVendasDetalhadas() },
     caixa:        { sub:'Relatório de Caixa (Pagamentos)',  body: blocoPagto() + blocoCanais() + blocoDias() + blocoFinanceiro() + blocoAprovacoesManuais() + blocoVendasDetalhadas() + blocoCancelados() },
     montagens:    { sub:'Relatório de Montagens',           body: blocoMontadores() },
     entregadores: { sub:'Relatório de Entregadores',        body: blocoEntregadores() },
@@ -1079,7 +1101,7 @@ export function gerarReciboPeriodo({ from, to, unit, label, tab, secoes, comisso
   const BLOCOS = {
     pagto: blocoPagto, canais: blocoCanais, dias: blocoDias, unidade: blocoUnidade,
     pagtoUnidade: blocoPagtoXUnidade, tipo: blocoTipo, produtos: () => blocoProdutos(15),
-    produtosEntregues: blocoProdutosEntregues,
+    produtosEntregues: blocoProdutosEntregues, itensCombo: blocoItensCombo,
     vendedores: blocoVendedores, montadores: blocoMontadores, expedidores: blocoExpedidores,
     entregadores: blocoEntregadores, tempos: blocoTempos, financeiro: blocoFinanceiro, clientes: blocoClientes,
     aprovacoesManuais: blocoAprovacoesManuais,
@@ -1713,9 +1735,10 @@ export function renderRelatorios(){
   // Produtos
   const byProd={};
   validos.forEach(o=>(o.items||[]).forEach(i=>{
-    if(!byProd[i.name])byProd[i.name]={qty:0,rev:0};
-    byProd[i.name].qty+=i.qty||1;
-    byProd[i.name].rev+=(i.totalPrice||i.unitPrice*(i.qty||1)||0);
+    const n=nomeUnico(i.name);
+    if(!byProd[n])byProd[n]={qty:0,rev:0};
+    byProd[n].qty+=i.qty||1;
+    byProd[n].rev+=(i.totalPrice||i.unitPrice*(i.qty||1)||0);
   }));
   const prodList=Object.entries(byProd).sort((a,b)=>b[1].rev-a[1].rev);
   const maxRev=prodList[0]?.[1]?.rev||1;
@@ -2935,6 +2958,9 @@ ${(tab==='reentregas' || (tab==='entregadores' && S._relEntregSub==='reentregas'
 
 <!-- TAB: PRODUTOS -->
 ${tab==='produtos'?(()=>{
+  const _visao = S._relProdView === 'itens' ? 'itens' : 'produtos';
+  const _abasProd = `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;">${[['produtos','🌹 Produtos vendidos'],['itens','🍫 Itens e combos']].map(([k,l]) => `<button type="button" class="btn ${_visao===k?'btn-primary':'btn-ghost'}" data-rel-prod-view="${k}">${l}</button>`).join('')}</div>`;
+  if (_visao === 'itens') return _abasProd + _renderItensCombo({ base, validos, period, periodLabel, dt1Str, dt2Str, loading: _relLoading });
   // ── Filtros da aba Produtos (Marcia jun/2026) ──
   const sortMode = S._relProdSort || 'qtyDesc';
   const q = String(S._relProdSearch||'').trim().toLowerCase();
@@ -3044,6 +3070,7 @@ ${tab==='produtos'?(()=>{
   })();
 
   return `
+${_abasProd}
 ${_leituraProd}
 <div class="card">
   <div class="card-title">🌹 Relatório de Produtos — ${periodLabel}</div>
@@ -4586,7 +4613,7 @@ function renderChaoEntregas(pedidos) {
     const tKey    = getTurnoPedido(o);
     const tLabel  = TURNOS[tKey]?.label || '—';
     for (const it of (o.items || [])) {
-      const prodNome = it.name || it.product || '—';
+      const prodNome = nomeUnico(it.name || it.product);
       const prodCod  = it.code || it.product || '—';
       const qty      = Number(it.qty) || 0;
       rows.push({ num, cliente, bairro, tKey, tLabel, prodNome, prodCod, qty, _orderId: o._id });
@@ -4776,7 +4803,7 @@ function renderChaoProdutos(pedidos) {
     const num = (o.orderNumber||o.numero||'').toString().replace(/^PED-?/i,'');
     for (const it of (o.items || [])) {
       const key = String(it.code || it.product || it.name || '?');
-      if (!map[key]) map[key] = { code: it.code || it.product || '—', name: it.name || '?', qty: 0, pedidos: [] };
+      if (!map[key]) map[key] = { code: it.code || it.product || '—', name: nomeUnico(it.name), qty: 0, pedidos: [] };
       const q = Number(it.qty) || 0;
       map[key].qty += q;
       if (num) map[key].pedidos.push({ num, qty: q });
@@ -5813,7 +5840,7 @@ function renderTabAltaDemanda(){
   // Agregacoes
   const byProd = {};
   altos.forEach(o => (o.items||[]).forEach(i => {
-    const n = i.name || '—';
+    const n = nomeUnico(i.name);
     if (!byProd[n]) byProd[n] = { qty:0, rev:0 };
     byProd[n].qty += Number(i.qty)||1;
     byProd[n].rev += Number(i.totalPrice) || (Number(i.unitPrice)||0)*(Number(i.qty)||1);
@@ -6091,7 +6118,7 @@ ${(()=>{
   const prodMap = {};
   altos.filter(o => !['Cancelado'].includes(o.status)).forEach(o => {
     (o.items||[]).forEach(i => {
-      const n = i.name || '—';
+      const n = nomeUnico(i.name);
       if(!prodMap[n]) prodMap[n] = { qty:0, pedidos:new Set(), itens:[] };
       prodMap[n].qty += Number(i.qty)||1;
       prodMap[n].pedidos.add(o.orderNumber||o._id);
@@ -6764,7 +6791,7 @@ const _gLinha = (i) => {
   const un = Number(i?.unitPrice ?? i?.price ?? i?.preco ?? i?.valor) || 0;
   return un * _gQtd(i);
 };
-const _gNome = (i) => String(i?.name || i?.nome || i?.productName || i?.produto || '—').trim() || '—';
+const _gNome = (i) => nomeUnico(i?.name || i?.nome || i?.productName || i?.produto);
 
 // Card "💡 Leitura" das abas (Usuários, Entregadores, Produtos, Unidades,
 // Operação) — frases automáticas, só o que os dados sustentam (Marcia 02/dez).
@@ -6839,6 +6866,72 @@ function _gGarantePrev(prev, unit) {
     import('../main.js').then(m => m.render()).catch(() => {});
   });
   return true;
+}
+
+// Pedidos com ENTREGA no período (o carregamento principal traz por venda, e
+// deixava de fora o que foi comprado antes e entregue agora).
+function _garanteEntregas(de, ate) {
+  const key = `${de}|${ate}`;
+  if (S._relEntKey === key) return false;
+  if (S._relEntBuscando === key) return true;
+  S._relEntBuscando = key;
+  GET(`/orders?scheduledFrom=${de}&scheduledTo=${ate}&limit=5000`).then(arr => {
+    const byId = new Map((S.orders || []).filter(o => o?._id).map(o => [String(o._id), o]));
+    (Array.isArray(arr) ? arr : []).forEach(o => { if (o?._id) byId.set(String(o._id), { ...(byId.get(String(o._id)) || {}), ...o }); });
+    S.orders = [...byId.values()];
+  }).catch(() => toast('⚠️ Não consegui carregar todas as entregas do período', true)).finally(() => {
+    S._relEntKey = key; S._relEntBuscando = null;
+    import('../main.js').then(m => m.render()).catch(() => {});
+  });
+  return true;
+}
+
+// ── PRODUTOS › ITENS E COMBOS (Marcia 29/dez/2026) ──
+// "Quantos Ferrero saíram?" = avulsos + dentro dos buquês/kits.
+function _renderItensCombo({ base, validos, period, periodLabel, dt1Str, dt2Str, loading }) {
+  const vend = S._relItBase === 'vendidos';
+  const [de, ate] = _relRangeYmd(period, dt1Str, dt2Str);
+  if (!vend && _garanteEntregas(de, ate)) loading = true;
+  const pedidos = vend ? validos : base.filter(o => {
+    if (o.status !== 'Entregue') return false;
+    const d = ymdManaus(dataEntregaRef(o));
+    return d >= de && d <= ate;
+  });
+  const busca = String(S._relProdSearch || '').trim();
+  const itens = saidaDeItens(pedidos, S.products, S.stockMoves).filter(x => casaProduto({ name: x.nome }, busca));
+  S._relItens = { itens, de, ate, vend };
+  const soma = (k) => itens.reduce((s, x) => s + x[k], 0);
+  return `<div class="card">
+  <div class="card-title">🍫 Itens que saíram, avulsos e em combos — ${periodLabel}</div>
+  <div style="font-size:12.5px;color:var(--muted);margin-bottom:10px;">Junta o item vendido sozinho com o que foi dentro de buquês, cestas e kits. A composição usada é a cadastrada hoje em cada combo.</div>
+  <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px;">
+    <input class="fi" id="rel-prod-search" type="search" aria-label="Buscar item" placeholder="🔍 Buscar item: ferrero, balão, bis…" value="${esc(S._relProdSearch || '')}" style="max-width:260px;"/>
+    <select class="fi" id="rel-it-base" aria-label="Quais pedidos contar" style="max-width:250px;">
+      <option value="entregues" ${vend ? '' : 'selected'}>📦 Entregues no período</option>
+      <option value="vendidos" ${vend ? 'selected' : ''}>💰 Vendidos no período</option>
+    </select>
+    <button type="button" class="btn btn-ghost" id="rel-it-csv" ${itens.length ? '' : 'disabled'}>📤 Baixar planilha</button>
+  </div>
+  ${loading ? '<div class="empty"><div class="empty-icon">⏳</div><p>Carregando pedidos do período…</p></div>' : !itens.length ? '<div class="empty"><div class="empty-icon">🍫</div><p>Nenhum item encontrado no período</p></div>' : `
+  <div style="font-size:12px;color:var(--muted);margin-bottom:6px;"><strong>${pedidos.length}</strong> pedidos · <strong>${itens.length}</strong> itens${busca ? ` · <strong>${soma('total')}</strong> un` : ''}</div>
+  <div class="tw"><table>
+    <thead><tr><th>Item</th><th>Avulsos</th><th>Em combos</th><th>Total</th><th>Em quais combos</th></tr></thead>
+    <tbody>${itens.map(x => `<tr>
+      <td style="font-weight:600">${esc(x.nome)}</td>
+      <td>${x.avulso}</td><td>${x.combo}</td>
+      <td><span class="tag t-blue" style="font-weight:800">${x.total} un</span></td>
+      <td style="font-size:12px;color:var(--muted);min-width:220px;white-space:normal;">${x.em.length > 3
+        ? `<details><summary style="cursor:pointer;">${esc(x.em.slice(0, 2).map(([n, q]) => `${n} (${q})`).join(', '))} e mais ${x.em.length - 2}</summary>${esc(x.em.slice(2).map(([n, q]) => `${n} (${q})`).join(', '))}</details>`
+        : esc(_emTxt(x)) || '—'}</td>
+    </tr>`).join('')}</tbody>
+  </table></div>`}
+</div>`;
+}
+// Linhas da planilha (botão "Baixar planilha" da tela acima).
+export function linhasItensCombo() {
+  const r = S._relItens;
+  if (!r) return null;
+  return { nome: `itens-e-combos-${r.de}-a-${r.ate}.csv`, linhas: [['Item', 'Avulsos', 'Em combos', 'Total', 'Em quais combos'], ...r.itens.map(x => [x.nome, x.avulso, x.combo, x.total, _emTxt(x)])] };
 }
 
 function _renderGeralResumo(ctx) {
