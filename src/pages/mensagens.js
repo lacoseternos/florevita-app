@@ -48,7 +48,8 @@ async function carregarImagens(force) {
   S._imgsLoading = true;
   try {
     const r = await GET('/imagens-prontas');
-    if (Array.isArray(r)) { S._imgs = r; S._imgsLoaded = true; }
+    // Fundos do módulo Canecas não aparecem no catálogo do WhatsApp.
+    if (Array.isArray(r)) { S._imgs = r.filter(x => x.grupo !== 'Arte de Caneca'); S._imgsLoaded = true; }
   } catch (_) {}
   finally { S._imgsLoading = false; _reRender(); }
 }
