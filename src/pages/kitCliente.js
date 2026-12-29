@@ -6,7 +6,9 @@ import { S, PDV } from '../state.js';
 import { $c, esc } from '../utils/formatters.js';
 
 const _norm = (v) => String(v || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
-export const ehKitCliente = (nome) => /kit\s+personali[sz].*cliente/.test(_norm(nome));
+// Kit que já está montado na loja (Marcia 29/dez/2026): mesma tela de itens.
+export const ehKitPronto = (nome) => /kit\s+(a\s+)?pronta\s+entrega/.test(_norm(nome));
+export const ehKitCliente = (nome) => /kit\s+personali[sz].*cliente/.test(_norm(nome)) || ehKitPronto(nome);
 
 const FILTROS = {
   '': 'Todos',
@@ -67,7 +69,7 @@ function _pintarEscolhidos() {
       <b style="min-width:18px;text-align:center;">${c.qty}</b>
       <button type="button" class="btn btn-ghost btn-sm" data-kit-mais="${esc(c.product)}" aria-label="Aumentar">+</button>
       <span style="min-width:72px;text-align:right;font-weight:700;">${$c(c.unitPrice * c.qty)}</span>
-    </div>`).join('') : '<div style="font-size:13px;color:var(--muted);padding:6px 0;">Escolha acima o que vai no kit.</div>';
+    </div>`).join('') : `<div style="font-size:13px;color:var(--muted);padding:6px 0;">${_st.pronto ? 'Marque acima o que tem dentro do kit.' : 'Escolha acima o que vai no kit.'}</div>`;
   const soma = somaKit(_st.itens);
   if (!_st.manual) _st.preco = soma;
   const s = document.getElementById('kit-soma'); if (s) s.textContent = $c(soma);
@@ -93,7 +95,7 @@ export function abrirKitItens(cartId, aoSalvar) {
   const item = PDV.cart.find(i => i.id === cartId); if (!item) return;
   document.getElementById('kit-popup')?.remove();
   _st = {
-    cartId, aoSalvar, busca: '', filtro: '',
+    cartId, aoSalvar, busca: '', filtro: '', pronto: !!item.kitPronto,
     itens: (item.componentes || []).map(c => ({ ...c })),
     manual: !!item.kitPrecoManual, preco: Number(item.price) || 0,
   };
@@ -102,7 +104,7 @@ export function abrirKitItens(cartId, aoSalvar) {
   el.style.cssText = 'position:fixed;inset:0;z-index:9000;background:rgba(15,23,42,.55);display:flex;align-items:center;justify-content:center;padding:12px;';
   el.innerHTML = `<div style="background:#fff;border-radius:16px;max-width:560px;width:100%;max-height:92vh;display:flex;flex-direction:column;box-shadow:0 20px 50px rgba(0,0,0,.3);">
     <div style="padding:14px 18px 8px;"><div style="font-size:17px;font-weight:900;">🧩 Itens do kit</div>
-      <div style="font-size:12px;color:var(--muted);">O que o cliente escolheu, incluindo chocolates e balões.</div></div>
+      <div style="font-size:12px;color:var(--muted);">${item.kitPronto ? 'Marque tudo o que já está dentro do kit, incluindo chocolates e balões.' : 'O que o cliente escolheu, incluindo chocolates e balões.'}</div></div>
     <div style="padding:0 18px;">
       <input class="fi" id="kit-busca" placeholder="Buscar produto…" autocomplete="off" style="width:100%;"/>
       <div style="display:flex;gap:6px;flex-wrap:wrap;margin:8px 0;">${Object.entries(FILTROS).map(([k, l]) => `<button type="button" class="btn btn-sm ${k ? 'btn-ghost' : 'btn-primary'}" data-kit-filtro="${k}">${l}</button>`).join('')}</div>

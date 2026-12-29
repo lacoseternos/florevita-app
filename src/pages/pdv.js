@@ -1607,11 +1607,11 @@ export function renderPDV(){
           // ── PRODUTO PERSONALIZADO PELO CLIENTE (kit/buque) ──
           // Marcia (19/jun/2026): no PDV, esses produtos deixam editar
           // nome, preco, foto de referencia e descricao (so producao ve).
-          const _isCustom = /personalizad/i.test(String(it.name||''));
+          const _isCustom = it.kitCliente || /personalizad/i.test(String(it.name||''));
           const _cFoto = (it.userPhotos && it.userPhotos[0]) || '';
           const customBlock = _isCustom ? `
             <div style="background:#F5F3FF;border:1px dashed #A78BFA;border-radius:8px;padding:8px 10px;margin:0 4px 8px;">
-              <div style="font-size:11px;font-weight:800;color:#5B21B6;margin-bottom:6px;">✨ Personalizar produto</div>
+              <div style="font-size:11px;font-weight:800;color:#5B21B6;margin-bottom:6px;">${it.kitPronto ? '🎁 Kit à pronta entrega' : '✨ Personalizar produto'}</div>
               ${it.kitCliente || ehKitCliente(it.name) ? `<div style="display:flex;align-items:center;gap:8px;margin-bottom:6px;">
                 <button type="button" class="btn btn-sm btn-primary" data-pdv-kit-itens="${esc(it.id)}">🧩 Itens do kit${(it.componentes||[]).length ? ` (${it.componentes.reduce((a,c)=>a+(Number(c.qty)||0),0)})` : ''}</button>
                 <span style="font-size:11px;color:#475569;">${(it.componentes||[]).length ? esc(it.componentes.map(c=>`${c.qty}x ${c.name}`).join(', ')) : 'Nenhum item escolhido'}</span>
@@ -2573,6 +2573,9 @@ function _irAoCampo(...seletores) {
 }
 
 export async function _finalizePDV(opts = {}){
+  // Kit pronto sem itens não baixaria nada do estoque.
+  { const k = PDV.cart.find(i => i.kitPronto && !i.componentes?.length);
+    if (k) { document.querySelector(`[data-pdv-kit-itens="${k.id}"]`)?.scrollIntoView({ block: 'center' }); return toast('❌ Marque os itens que estão dentro do kit à pronta entrega', true); } }
   if(!PDV.cart.length) { _irAoCampo('#pdv-prod-search'); return toast('\u274C Adicione produtos', true); }
   try { _ffAjustarPrecos(); _ffSyncBrinde(); } catch (_) {}
   // Brinde no carrinho \u2192 anota nas observa\u00E7\u00F5es (o pedido entra com a barrinha rosa).

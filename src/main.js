@@ -1,6 +1,6 @@
 // ── MAIN ENTRY POINT ────────────────────────────────────────────
 import './styles/main.css';
-import { ehKitCliente, abrirKitItens } from './pages/kitCliente.js';
+import { ehKitCliente, ehKitPronto, abrirKitItens } from './pages/kitCliente.js';
 
 // ── AUTO-UPDATE FORCADO ─────────────────────────────────────────
 // Bump esse numero a cada release para forcar TODAS as maquinas
@@ -79,6 +79,7 @@ import { renderExpedicao, showConfirmDeliveryModal, getEntregadores, bindExpedic
 import { renderPonto, bindPontoEvents } from './pages/ponto.js';
 import { renderFinanceiro, showFinModal } from './pages/financeiro.js';
 import { renderCaixa, bindCaixaEvents } from './pages/caixa.js';
+import { produtoComMesmoNome } from './utils/itensCombo.js';
 import { renderRelatorios, exportAltaDemandaCSV, linhasItensCombo, SECOES_RELATORIO } from './pages/relatorios.js';
 import { renderAlertas, bindAlertasActions } from './pages/alertas.js';
 import { renderUsuarios, showNewUserModal, showEditUserModal, saveUser, deleteUser, confirmDeleteUser, toggleUserActive } from './pages/usuarios.js';
@@ -1741,8 +1742,10 @@ function bindPageActions(){
           showColorPicker(prod);
           return;
         }
-        const id = prod._id + (colorChoice ? ':' + colorChoice.name : '');
         const baseName = prod.name || prod.nome || '';
+        // Cada kit pronto é uma linha própria: dois kits podem ter itens diferentes.
+        const _pronto = ehKitPronto(baseName);
+        const id = prod._id + (colorChoice ? ':' + colorChoice.name : '') + (_pronto ? ':kit' + Date.now() : '');
         const name = colorChoice ? `${baseName} (${colorChoice.name})` : baseName;
         const basePrice = prod.salePrice || prod.preco || 0;
         // priceAdjust no admin eh PRECO CHEIO da variante (nao acrescimo).
@@ -1760,6 +1763,7 @@ function bindPageActions(){
         else PDV.cart.push({
           id, name, price, qty: 1,
           kitCliente: ehKitCliente(baseName) || undefined,
+          kitPronto: _pronto || undefined,
           // Guarda codigo/SKU pra busca posterior (aba Pedidos)
           code: prod.code || prod.sku || prod.codigo || '',
           sku:  prod.sku  || prod.code || '',
@@ -4416,7 +4420,7 @@ function bindPageActions(){
             description: r.descricao||r.description||'',
             activeOnSite: String(r.ativo||r.activeOnSite||'').toLowerCase()==='true'||r.ativo===true,
           };
-          if(!payload.name){ fail++; continue; }
+          if(!payload.name || produtoComMesmoNome(payload.name)){ fail++; continue; }
           try{ const p=await POST('/products', payload); if(p?._id) S.products.unshift(p); ok++; }catch(er){ fail++; }
         }
         saveCachedData();

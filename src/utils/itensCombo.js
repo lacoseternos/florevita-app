@@ -3,6 +3,7 @@
 // que foram dentro de buquês/kits. Mesma composição que baixa o estoque
 // (product.insumos), mais o kit montado pelo cliente (item.componentes) e o que
 // a equipe escolheu ao marcar pronto (ex.: Bis).
+import { S } from '../state.js';
 import { semAcento } from './buscaProduto.js';
 
 // Chave do nome: ignora acento, maiúscula, espaço sobrando e caractere invisível.
@@ -78,4 +79,11 @@ export function saidaDeItens(orders, products, stockMoves = []) {
   return [...mapa.values()].filter(l => l.total > 0)
     .map(l => ({ ...l, em: [...l.em.entries()].sort((a, b) => b[1] - a[1]) }))
     .sort((a, b) => b.total - a.total || a.nome.localeCompare(b.nome, 'pt-BR'));
+}
+
+// Outro produto (não arquivado) que já usa este nome. Marcia (29/dez/2026):
+// não pode haver dois produtos com o mesmo nome. O servidor confere de novo.
+export function produtoComMesmoNome(nome, idAtual) {
+  const k = chaveNome(nome);
+  return k ? (S.products || []).find(p => p.archived !== true && String(p._id) !== String(idAtual || '') && chaveNome(p.name || p.nome) === k) : undefined;
 }

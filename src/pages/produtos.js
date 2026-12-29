@@ -1,6 +1,7 @@
 import { S } from '../state.js';
 import { $c, emoji, esc } from '../utils/formatters.js';
 import { GET, POST, PUT, DELETE, PATCH } from '../services/api.js';
+import { chaveNome, produtoComMesmoNome } from '../utils/itensCombo.js';
 import { casaProduto } from '../utils/buscaProduto.js';
 import { normalizeName } from '../utils/normalizeName.js';
 
@@ -1156,6 +1157,16 @@ export async function saveProduct(editId=null, prodCode=null){
   const nameRaw=document.getElementById('mp-name')?.value?.trim();
   const name=normalizeName(nameRaw);
   if(!name) return toast('🚨 Nome do produto é obrigatório', true);
+  // Nome repetido: só confere quando é produto novo ou o nome mudou.
+  const _antes = editId ? (S.products||[]).find(x => x._id === editId) : null;
+  if (!_antes || chaveNome(_antes.name || _antes.nome) !== chaveNome(name)) {
+    const rep = produtoComMesmoNome(name, editId);
+    if (rep) {
+      const campo = document.getElementById('mp-name');
+      if (campo) { campo.style.borderColor = '#DC2626'; campo.focus(); }
+      return toast(`🚫 Não é possível usar esse nome: já existe o produto "${String(rep.name || rep.nome).trim()}" (${rep.code || 'sem código'}). Escolha outro nome.`, true);
+    }
+  }
 
   // Validacao adicional: categoria e preco (backend exige)
   const selCats = Array.isArray(S._prodCats) ? S._prodCats : [];
