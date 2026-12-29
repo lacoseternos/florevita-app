@@ -12,7 +12,7 @@ export const GRUPO_CANECA = 'Arte de Caneca';
 const DPI = 300;
 const LS_MED = 'fv_caneca_medidas';
 const FONTES = ['Great Vibes', 'Dancing Script', 'Parisienne', 'Allura', 'Playfair Display', 'Poppins'];
-const MED_PADRAO = { larg: 20, alt: 9.5, espelhar: false, copias: 1 };
+const MED_PADRAO = { larg: 21, alt: 10, espelhar: false, copias: 1 };
 
 const st = { fundo: 0, nome: '', frase: '', fonte: FUNDOS_PADRAO[0].fonte, cor: FUNDOS_PADRAO[0].cor, tam: 100, pos: 50, onde: 'centro', pedido: '', busca: '' };
 let med = lerMedidas();
@@ -23,7 +23,7 @@ const _imgs = new Map(); // id+versão → Image
 function num(v, min, max, d) { const n = parseFloat(String(v).replace(',', '.')); return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : d; }
 function lerMedidas() {
   let m = {}; try { m = JSON.parse(localStorage.getItem(LS_MED) || '{}') || {}; } catch (_) {}
-  return { larg: num(m.larg, 5, 28, 20), alt: num(m.alt, 4, 19, 9.5), espelhar: !!m.espelhar, copias: m.copias === 2 ? 2 : 1 };
+  return { larg: num(m.larg, 5, 28, MED_PADRAO.larg), alt: num(m.alt, 4, 19, MED_PADRAO.alt), espelhar: !!m.espelhar, copias: m.copias === 2 ? 2 : 1 };
 }
 function guardarMedidas() { try { localStorage.setItem(LS_MED, JSON.stringify(med)); } catch (_) {} }
 const gerencia = () => /admin|gerente/.test(`${S.user?.cargo || ''} ${S.user?.role || ''}`.toLowerCase());
@@ -228,7 +228,7 @@ export function renderCanecas() {
         <div><label style="${rot}" for="can-alt">Altura (cm)</label><input class="fi" id="can-alt" inputmode="decimal" value="${String(med.alt).replace('.', ',')}"/></div>
       </div>
       <label style="display:flex;gap:8px;align-items:center;font-size:12.5px;color:#334155;margin-bottom:7px;cursor:pointer;"><input type="checkbox" id="can-espelho" ${med.espelhar ? 'checked' : ''}/> Espelhar (para sublimação)</label>
-      <label style="display:flex;gap:8px;align-items:center;font-size:12.5px;color:#334155;margin-bottom:12px;cursor:pointer;"><input type="checkbox" id="can-duas" ${med.copias === 2 && cabemDuas() ? 'checked' : ''} ${cabemDuas() ? '' : 'disabled'}/> Duas iguais na mesma folha</label>
+      <label style="display:flex;gap:8px;align-items:center;font-size:12.5px;color:#334155;margin-bottom:12px;cursor:pointer;"><input type="checkbox" id="can-duas" ${med.copias === 2 && cabemDuas() ? 'checked' : ''} ${cabemDuas() ? '' : 'disabled'}/> Duas iguais na mesma folha${cabemDuas() ? '' : ' (só até 9,8 cm de altura)'}</label>
       <button type="button" class="btn btn-primary" id="can-imprimir" style="width:100%;margin-bottom:8px;">🖨️ Imprimir em A4</button>
       <button type="button" class="btn btn-ghost" id="can-baixar" style="width:100%;margin-bottom:8px;">⬇️ Baixar imagem</button>
       <button type="button" id="can-limpar" style="width:100%;background:none;border:none;color:#64748B;font-size:12px;text-decoration:underline;cursor:pointer;">Limpar e começar outra</button>
@@ -280,7 +280,7 @@ async function trocarFundo(i, file) {
   const url = URL.createObjectURL(file);
   try {
     const im = new Image(); im.src = url; await im.decode();
-    // Corta na proporção da arte e guarda no máximo 2.400 px (20 cm em 300 dpi).
+    // Corta na proporção da arte e guarda no máximo 2.400 px (21 cm em ~300 dpi).
     const gera = (w, q) => { const L = w, A = Math.round(w * med.alt / med.larg), c = document.createElement('canvas'); c.width = L; c.height = A; const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, L, A); const k = Math.max(L / im.naturalWidth, A / im.naturalHeight), iw = im.naturalWidth * k, ih = im.naturalHeight * k; x.drawImage(im, (L - iw) / 2, (A - ih) / 2, iw, ih); return c.toDataURL('image/jpeg', q); };
     const body = { grupo: GRUPO_CANECA, titulo: file.name.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' ').slice(0, 24) || 'Fundo ' + (i + 1), ordem: i + 1, foto: gera(2400, .92), miniatura: gera(300, .8) };
     if (_meus[i]) await PATCH('/imagens-prontas/' + _meus[i]._id, body); else await POST('/imagens-prontas', body);
