@@ -54,32 +54,47 @@ function coracao(c, x, y, t, ang, cor) {
 }
 const base = (c, L, A, a, b) => { const g = c.createLinearGradient(0, 0, 0, A); g.addColorStop(0, a); g.addColorStop(1, b); c.fillStyle = g; c.fillRect(0, 0, L, A); };
 
-// Espelha o desenho pros dois lados, deixando o meio livre pro nome.
-function nosCantos(c, L, desenho) { desenho(); c.save(); c.translate(L, 0); c.scale(-1, 1); desenho(); c.restore(); }
+// A caneca tem dois lados: metade esquerda = frente, metade direita = verso. Cada
+// lado leva um arranjo embaixo, na ponta, e um menor em cima, no canto oposto,
+// com o meio livre pro texto. O verso é o espelho da frente.
+function porLado(c, L, A, embaixo, emcima) {
+  const W = L / 2, lado = () => {
+    c.save(); c.beginPath(); c.rect(0, 0, W + 1, A); c.clip();
+    c.save(); c.translate(0, A); embaixo(A * .84); c.restore();
+    c.save(); c.translate(W, 0); emcima(A * .92); c.restore(); c.restore();
+  };
+  lado(); c.save(); c.translate(L, 0); c.scale(-1, 1); lado(); c.restore();
+}
 
 export const FUNDOS_PADRAO = [
   { nome: 'Rosas', cor: '#8B1E46', fonte: 'Great Vibes', desenhar(c, L, A) {
     base(c, L, A, '#FFF7F8', '#FDE7EC'); const v = ['#7C9A72', '#9DB58F', '#5F7F5C'], r = ['#F4A7BC', '#E16A8E', '#B93A66'], p = ['#FFE1E8', '#F7B7C8', '#E58AA5'];
-    nosCantos(c, L, () => { ramo(c, A * .1, A * 1.02, A * .72, .42, v, A * .17); ramo(c, A * .02, A * .3, A * .5, 1.75, v, A * .14);
-      rosa(c, A * .13, A * .83, A * .25, r); rosa(c, A * .45, A * .97, A * .16, p); rosa(c, A * .06, A * .42, A * .15, p); rosa(c, A * .1, A * .06, A * .19, r); rosa(c, A * .36, A * .02, A * .1, p); });
+    porLado(c, L, A, u => { ramo(c, u * .05, -u * .1, u * .5, .12, v, u * .11); ramo(c, u * .12, -u * .05, u * .5, 1.42, v, u * .11);
+      rosa(c, u * .1, -u * .1, u * .18, r); rosa(c, u * .31, -u * .04, u * .11, p); rosa(c, u * .05, -u * .31, u * .1, p); },
+    u => { ramo(c, -u * .06, u * .04, u * .36, -1.72, v, u * .09); ramo(c, -u * .03, u * .06, u * .34, 3.3, v, u * .09); rosa(c, -u * .07, u * .07, u * .13, r); rosa(c, -u * .22, u * .03, u * .075, p); });
   } },
   { nome: 'Girassóis', cor: '#5B3412', fonte: 'Dancing Script', desenhar(c, L, A) {
     base(c, L, A, '#FFFDF4', '#FFF2CC'); const v = ['#5E8B3A', '#7FA653', '#466F2C'];
-    nosCantos(c, L, () => { ramo(c, A * .12, A * .95, A * .66, .55, v, A * .19); ramo(c, 0, A * .28, A * .46, 1.8, v, A * .15);
-      girassol(c, A * .14, A * .78, A * .3); girassol(c, A * .54, A * .96, A * .17); girassol(c, A * .08, A * .16, A * .2); });
+    porLado(c, L, A, u => { ramo(c, u * .05, -u * .1, u * .52, .1, v, u * .12); ramo(c, u * .12, -u * .05, u * .5, 1.42, v, u * .12);
+      girassol(c, u * .11, -u * .11, u * .2); girassol(c, u * .34, -u * .04, u * .11); },
+    u => { ramo(c, -u * .05, u * .04, u * .36, -1.72, v, u * .1); ramo(c, -u * .03, u * .06, u * .34, 3.3, v, u * .1); girassol(c, -u * .07, u * .07, u * .14); });
   } },
   { nome: 'Folhagem', cor: '#2F4F3E', fonte: 'Playfair Display', desenhar(c, L, A) {
     base(c, L, A, '#FFFFFF', '#F4F8F3'); const a = ['#6F9280', '#93B0A0', '#557766'], b = ['#A9BF9A', '#C5D4B8', '#8CA67D'];
-    nosCantos(c, L, () => { ramo(c, 0, A * 1.02, A * .95, .28, a, A * .2); ramo(c, A * .1, A * 1.05, A * .75, .95, b, A * .17); ramo(c, -A * .02, -A * .02, A * .72, 2.1, a, A * .17); ramo(c, A * .02, A * .02, A * .5, 1.55, b, A * .13); });
+    porLado(c, L, A, u => { ramo(c, u * .1, u * .03, u * .5, .75, b, u * .1); ramo(c, 0, u * .02, u * .66, .1, a, u * .13); ramo(c, u * .02, u * .01, u * .6, 1.47, a, u * .12); },
+    u => { ramo(c, -u * .06, -u * .03, u * .34, 3.85, b, u * .08); ramo(c, 0, -u * .02, u * .46, 3.24, a, u * .1); ramo(c, 0, 0, u * .44, -1.68, a, u * .1); });
   } },
   { nome: 'Corações', cor: '#A3123A', fonte: 'Parisienne', desenhar(c, L, A) {
-    base(c, L, A, '#FFF5F6', '#FFDDE3'); const q = sorteio(77), cs = ['#E5486D', '#F28BA3', '#C81E4A', '#F9B9C6'];
-    for (let i = 0; i < 92; i++) { const x = q() * L, y = q() * A, d = Math.abs(x / L - .5) * 2; const t = A * (.035 + q() * .1) * (.35 + d * .95), g = (q() - .5) * .9, cor = cs[Math.floor(q() * 4)]; if (d < .52) continue; c.globalAlpha = .55 + d * .45; coracao(c, x, y, t, g, cor); }
-    c.globalAlpha = 1;
+    base(c, L, A, '#FFF5F6', '#FFDDE3'); const cs = ['#E5486D', '#F28BA3', '#C81E4A', '#F9B9C6'];
+    // Espalha a partir do canto: grandes na ponta, pequenos chegando perto do texto.
+    const nuvem = (u, n, alc, sx, sy, semente) => { const q = sorteio(semente); for (let k = 0; k < n; k++) { const d = Math.pow(q(), .8), an = q() * 1.57, t = u * (.13 - d * .1) * (.7 + q() * .5), g = (q() - .5) * .9; c.globalAlpha = 1 - d * .45; coracao(c, sx * Math.cos(an) * d * alc * u, sy * Math.sin(an) * d * alc * u, t, g, cs[Math.floor(q() * 4)]); } c.globalAlpha = 1; };
+    porLado(c, L, A, u => nuvem(u, 34, .5, 1, -1, 91), u => nuvem(u, 20, .36, -1, 1, 415));
   } },
   { nome: 'Festa', cor: '#3B2A6B', fonte: 'Dancing Script', desenhar(c, L, A) {
-    base(c, L, A, '#FFFFFF', '#FFF8EE'); const q = sorteio(2026), cs = ['#F0527A', '#FFB52E', '#3DB7A4', '#6C63D9', '#FF7F50'];
-    for (let i = 0; i < 330; i++) { const x = q() * L, y = q() * A, d = Math.abs(x / L - .5) * 2, g = q() * 6.3, k = q(), t = A * (.012 + q() * .018), cor = cs[Math.floor(q() * 5)]; if (d < .5 && y > A * .13 && y < A * .87) continue;
+    base(c, L, A, '#FFFFFF', '#FFF8EE'); const q = sorteio(2026), cs = ['#F0527A', '#FFB52E', '#3DB7A4', '#6C63D9', '#FF7F50'], W = L / 2;
+    for (let i = 0; i < 520; i++) { const x = q() * L, y = q() * A, g = q() * 6.3, k = q(), t = A * (.01 + q() * .014), cor = cs[Math.floor(q() * 5)];
+      // Livre: uma moldura arredondada no meio de cada lado.
+      const dx = Math.abs((x % W) / W - .5) * 2, dy = Math.abs(y / A - .5) * 2; if (Math.pow(dx, 4) + Math.pow(dy, 4) < .55) continue;
       c.save(); c.translate(x, y); c.rotate(g); c.fillStyle = cor; if (k < .4) c.fillRect(-t, -t * .4, t * 2, t * .8); else if (k < .75) { c.beginPath(); c.arc(0, 0, t * .75, 0, 7); c.fill(); } else { c.strokeStyle = cor; c.lineWidth = t * .5; c.beginPath(); c.moveTo(-t * 2, 0); c.bezierCurveTo(-t, -t * 2, t, t * 2, t * 2, 0); c.stroke(); } c.restore(); }
   } },
 ];
