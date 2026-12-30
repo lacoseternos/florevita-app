@@ -48,7 +48,31 @@ function linhas(mes, doc) {
       feriados, com: com.lista ? (cm ? cm.total / 100 : 0) : null, desc: sal ? r2(sal / 30 * r.faltas.length) : null, vales, b: beneficios(doc, id), revisar, falta: [!sal && 'salário', !dados.dataAdmissao && 'admissão', !dados.cpf && 'CPF'].filter(Boolean) };
   });
   const fora = [...new Map((doc.pontos || []).filter(p => !doc.pessoas[so(p.userId)]).map(p => [so(p.userId), p.userName])).entries()].filter(([id]) => { const c = colabs.find(x => [x._id, x.id, x.backendId].map(so).includes(id)); return c && c.active !== false && !/entregador/i.test(c.cargo || ''); }).map(x => x[1]);
-  return { l, fora };
+  return { l, fora, comErro: !com.lista && com.erro };
+}
+
+// Valores do mês que entram no contracheque. Extra e folga já pagas ficam de
+// fora, senão sairiam em dobro; folga sem valor usa salário / 30 x 2.
+export function dadosHolerite(colab, mes) {
+  const r = { carregando: false, horas: 0, horasPagas: 0, comissao: 0, folgas: 0, qtdFolgas: 0, faltas: 0, datasFaltas: [], avisos: [] };
+  carregar(mes);
+  const doc = escalaDoMes(mes);
+  if (_erro && !doc) return { ...r, avisos: ['Não consegui buscar o fechamento: ' + _erro + '. Preencha à mão ou tente de novo.'] };
+  if (!doc?.situacoes || !Array.isArray(S._rhExtras)) return { ...r, carregando: true };
+  const ids = [colab._id, colab.id, colab.backendId].map(so), tudo = linhas(mes, doc), x = tudo.l.find(y => ids.includes(y.id));
+  if (!x) return { ...r, avisos: ['Não está na escala deste mês. Faltas, extras e comissões precisam ser preenchidas à mão.'] };
+  if (x.com === null && !tudo.comErro) return { ...r, carregando: true };
+  if (x.com === null) r.avisos.push('Não consegui buscar as comissões. Preencha à mão.');
+  const ab = x.folgas.filter(e => !extraPaga(e));
+  r.horas = r2(x.hAbertas); r.horasPagas = r2(x.hExtras - x.hAbertas); r.comissao = r2(x.com || 0); r.qtdFolgas = ab.length;
+  r.folgas = r2(ab.reduce((t, e) => t + (Number(e.valor) || r2(x.sal / 30 * 2)), 0));
+  r.faltas = x.desc || 0; r.datasFaltas = x.r.faltas.map(f => dBR(f.data));
+  if (hojeMa().slice(0, 7) <= mes) r.avisos.push('O mês ainda não terminou. Os valores podem mudar.');
+  if (x.r.confirmar.length) r.avisos.push(`Faltas para confirmar: ${x.r.confirmar.map(f => dBR(f.data)).join(', ')}. Ainda não foram descontadas.`);
+  if (x.revisar.length) r.avisos.push(`Pontos para conferir: ${x.revisar.map(v => dBR(v.data)).join(', ')}.`);
+  if (r.faltas) r.avisos.push('Falta sem justificativa também pode descontar o descanso semanal (DSR). Confirme o valor com a contabilidade.');
+  if (x.vales) r.avisos.push(`Há ${$c(x.vales)} em vales em aberto. Se for descontar agora, use "Outro desconto".`);
+  return r;
 }
 
 export function renderFechamento() {

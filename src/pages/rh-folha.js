@@ -16,7 +16,7 @@ import { $c } from '../utils/formatters.js';
 import { toast } from '../utils/helpers.js';
 import { getColabs } from '../services/auth.js';
 import { GET, PUT } from '../services/api.js';
-import { todasExtras, folgasCompradas, extraPaga } from './rh.js';
+import { dadosHolerite } from './rh-fechamento.js';
 
 // ── STORAGE ──────────────────────────────────────────────────
 const LS_DADOS  = 'fv_rh_dados';
@@ -525,59 +525,64 @@ function renderGerarFolha() {
   </div>`;
 }
 
+// ── CONTA DO CONTRACHEQUE (Marcia 30/dez/2026) ──
+// O que vem do fechamento preenche sozinho; o que ela digitar vale mais.
+const CAMPOS_CC = { 'rh-dias-trab': 'diasTrab', 'rh-he-qtd': 'horaExtraQtd', 'rh-he-valor': 'horaExtra', 'rh-dsr': 'dsr', 'rh-adic-vt': 'adicVT', 'rh-comissao': 'comissao', 'rh-folgas': 'folgas', 'rh-outro-venc': 'outroVenc', 'rh-faltas': 'faltas', 'rh-dsr-faltas': 'dsrFaltas', 'rh-adiantamento': 'adiantamento', 'rh-desc-vt': 'descVT', 'rh-outro-desc': 'outroDesc' };
+function contaCC(colab, dados, mesAno) {
+  const d = S._rhFolhaDraft || {}, a = dadosHolerite(colab, mesAno), sal = Number(dados.salarioBase) || 0;
+  const v = (k, auto) => Number(d[k] ?? auto ?? 0) || 0;
+  const adiantado = getFolhas().filter(f => f.tipo === 'adiantamento' && f.mesAno === mesAno && f.colabKey === _colabKey(colab)).reduce((s, f) => s + (Number(f.valorAdiantamento) || 0), 0);
+  const c = { salarioBase: sal, diasTrab: v('diasTrab', 31), horaExtraQtd: v('horaExtraQtd', a.horas), dsr: v('dsr'), adicVT: v('adicVT'), comissao: v('comissao', a.comissao), folgas: v('folgas', a.folgas), outroVenc: v('outroVenc'),
+    faltas: v('faltas', a.faltas), dsrFaltas: v('dsrFaltas'), adiantamento: v('adiantamento', adiantado), descVT: v('descVT', dados.valeTransporte), outroDesc: v('outroDesc') };
+  c.horaExtra = v('horaExtra', round2(sal / 220 * 1.5 * c.horaExtraQtd));
+  const base = round2(Math.max(0, sal + c.horaExtra + c.dsr + c.comissao + c.folgas - c.faltas - c.dsrFaltas)), inss = calcINSS(base);
+  Object.assign(c, { inss: inss.valor, inssAliq: inss.aliquotaEfetiva, baseINSS: base, fgts: calcFGTS(base).valor, baseFGTS: base, baseIRRF: round2(base - inss.valor), qtdFaltas: a.datasFaltas.length, qtdFolgas: a.qtdFolgas });
+  const totalVenc = round2(sal + c.horaExtra + c.dsr + c.adicVT + c.comissao + c.folgas + c.outroVenc);
+  const totalDesc = round2(c.inss + c.faltas + c.dsrFaltas + c.adiantamento + c.descVT + c.outroDesc);
+  return { c, a, totalVenc, totalDesc, liquido: round2(totalVenc - totalDesc) };
+}
+
 // ── Form Contracheque ──
 function renderFormContracheque(colab, dados, mesAno) {
-  const draft = S._rhFolhaDraft || {};
-  // Defaults baseados no salario
-  const sal = Number(dados.salarioBase) || 0;
-  const inss = calcINSS(sal + Number(draft.horaExtra||0) + Number(draft.dsr||0));
-  const vt = Number(dados.valeTransporte) || 0;
-  const adicVt = Number(draft.adicVT||0);
-  const descVt = Number(draft.descVT||vt) || 0;
-  const adiantamento = Number(draft.adiantamento||0);
-  const horaExtra = Number(draft.horaExtra||0);
-  const horaExtraQtd = Number(draft.horaExtraQtd||0);
-  const dsr = Number(draft.dsr||0);
-  const outroDesc = Number(draft.outroDesc||0);
-  const diasTrab = Number(draft.diasTrab||31);
-
-  const totalVenc = sal + horaExtra + dsr + adicVt + Number(draft.outroVenc||0);
-  const totalDesc = inss.valor + adiantamento + descVt + outroDesc;
-  const liquido = totalVenc - totalDesc;
-
+  const { c, a, totalVenc, totalDesc, liquido } = contaCC(colab, dados, mesAno), dig = S._rhFolhaDraft || {};
+  const campo = (id, rot, val, dica = '') => `<div><label for="${id}" style="font-size:11.5px;color:#475569;">${rot}</label><input type="number" class="fi" id="${id}" value="${val}" min="0" step="0.01"/>${dica ? `<div style="font-size:11px;color:#64748B;margin-top:2px;">${dica}${dig[CAMPOS_CC[id]] != null ? ' · alterado por você' : ''}</div>` : ''}</div>`;
+  const fixo = (rot, val) => `<div><label style="font-size:11.5px;color:#475569;">${rot}</label><input class="fi" value="${fmtNum(val)}" disabled style="background:#F1F5F9;"/></div>`;
+  const grade = 'display:grid;grid-template-columns:repeat(auto-fit,minmax(165px,1fr));gap:10px;margin-bottom:10px;';
   return `
+  <div style="background:${a.carregando || a.avisos.length ? '#FFFBEB' : '#F0FDF4'};border:1px solid ${a.carregando || a.avisos.length ? '#FCD34D' : '#BBF7D0'};border-radius:10px;padding:10px 14px;margin-bottom:14px;font-size:13px;color:#1E293B;line-height:1.6;">
+    ${a.carregando ? 'Buscando os dados do mês…' : `<b>Preenchido com o fechamento de ${fmtMesAno(mesAno).toLowerCase()}.</b> Confira e altere se precisar.${a.avisos.map(x => `<br>⚠️ ${escHtml(x)}`).join('')}`}
+    ${Object.keys(dig).length ? '<br><button type="button" class="btn btn-ghost btn-xs" id="btn-rh-cc-auto" style="margin-top:4px;">Voltar aos valores do fechamento</button>' : ''}</div>
   <div style="background:#FAFAFA;border:1px solid var(--border);border-radius:10px;padding:14px;margin-bottom:14px;">
     <div style="font-weight:800;font-size:13px;margin-bottom:10px;">💰 Vencimentos</div>
-    <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:10px;font-size:12px;">
-      <div><label style="font-size:10px;color:var(--muted);">Dias trabalhados</label><input type="number" class="fi" id="rh-dias-trab" value="${diasTrab}" min="0" max="31"/></div>
-      <div><label style="font-size:10px;color:var(--muted);">Salário base (auto)</label><input type="number" class="fi" value="${sal}" disabled style="background:#F1F5F9;"/></div>
-      <div><label style="font-size:10px;color:var(--muted);">H.Extra qtd</label><input type="number" class="fi" id="rh-he-qtd" value="${horaExtraQtd}" min="0" step="0.5"/></div>
-      <div><label style="font-size:10px;color:var(--muted);">H.Extra 50% (R$)</label><input type="number" class="fi" id="rh-he-valor" value="${horaExtra}" min="0" step="0.01"/></div>
-      <div><label style="font-size:10px;color:var(--muted);">DSR (R$)</label><input type="number" class="fi" id="rh-dsr" value="${dsr}" min="0" step="0.01"/></div>
-      <div><label style="font-size:10px;color:var(--muted);">Adic. Vale Transp. (R$)</label><input type="number" class="fi" id="rh-adic-vt" value="${adicVt}" min="0" step="0.01"/></div>
-      <div><label style="font-size:10px;color:var(--muted);">Outro vencimento (R$)</label><input type="number" class="fi" id="rh-outro-venc" value="${draft.outroVenc||0}" min="0" step="0.01"/></div>
+    <div style="${grade}">
+      ${fixo('Salário base (R$)', c.salarioBase)}
+      ${campo('rh-dias-trab', 'Dias (referência)', c.diasTrab)}
+      ${campo('rh-he-qtd', 'Horas extras a pagar', c.horaExtraQtd, a.horasPagas ? `${fmtNum(a.horasPagas, 2)}h já paga(s) não entram` : 'Só as ainda não pagas')}
+      ${campo('rh-he-valor', 'Valor das extras, 50% (R$)', c.horaExtra, 'Salário ÷ 220 × 1,5')}
+      ${campo('rh-comissao', 'Comissões (R$)', c.comissao, 'Total do mês em Comissões')}
+      ${campo('rh-folgas', 'Folgas compradas (R$)', c.folgas, a.qtdFolgas ? `${a.qtdFolgas} a pagar` : 'Nenhuma a pagar')}
+      ${campo('rh-dsr', 'DSR sobre extras e comissões (R$)', c.dsr, 'Informado pela contabilidade')}
+      ${campo('rh-adic-vt', 'Adic. vale-transporte (R$)', c.adicVT)}
+      ${campo('rh-outro-venc', 'Outro vencimento (R$)', c.outroVenc)}
     </div>
-    ${(() => { const ck = String(colab?._id || colab?.id || colab?.backendId || colab?.email || colab?.name || ''); const fc = folgasCompradas(mesAno + '-01', mesAno + '-31').filter(e => e.colabKey === ck); return fc.length ? `<div style="background:#ECFDF5;border:1px solid #A7F3D0;border-radius:8px;padding:8px 10px;margin-bottom:8px;font-size:12px;color:#065F46;">📅 Folgas compradas neste mês: <b>${fc.length}</b> (${fc.map(e => e.data.slice(8, 10) + '/' + e.data.slice(5, 7) + (Number(e.valor) > 0 ? ' R$ ' + Number(e.valor).toFixed(2).replace('.', ',') : '') + (extraPaga(e) ? ' já paga' : '')).join(', ')}) — lance em "Outro vencimento".</div>` : ''; })()}
-    ${(() => { const ck = String(colab?._id || colab?.id || colab?.backendId || colab?.email || colab?.name || ''); const doMes = todasExtras(mesAno + '-01', mesAno + '-31').filter(e => e.colabKey === ck), som = l => l.reduce((t, e) => t + (Number(e.horas) || 0), 0), h = som(doMes), hp = som(doMes.filter(extraPaga)), ha = Math.round((h - hp) * 100) / 100; return h ? `<div style="background:#F5F3FF;border:1px solid #DDD6FE;border-radius:8px;padding:8px 10px;margin-bottom:8px;font-size:12px;color:#5B21B6;">⏰ Horas extras no RH neste mês (registradas + quartas automáticas): <b>${String(h).replace('.', ',')}h</b> — já pagas: <b>${String(hp).replace('.', ',')}h</b> · a pagar: <b>${String(ha).replace('.', ',')}h</b> ${ha ? `<button type="button" class="btn btn-ghost btn-xs" onclick="var i=document.getElementById('rh-he-qtd');if(i){i.value='${ha}';i.dispatchEvent(new Event('input',{bubbles:true}));i.dispatchEvent(new Event('change',{bubbles:true}));}">Usar as horas a pagar</button>` : ''}</div>` : ''; })()}
-    <div style="text-align:right;font-size:13px;font-weight:700;color:#15803D;">Total Vencimentos: R$ ${fmtNum(totalVenc)}</div>
+    <div style="text-align:right;font-size:13px;font-weight:700;color:#15803D;">Total de vencimentos: R$ ${fmtNum(totalVenc)}</div>
   </div>
-
   <div style="background:#FEF2F2;border:1px solid #FECACA;border-radius:10px;padding:14px;margin-bottom:14px;">
     <div style="font-weight:800;font-size:13px;margin-bottom:10px;">💸 Descontos</div>
-    <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:10px;font-size:12px;">
-      <div><label style="font-size:10px;color:var(--muted);">INSS (auto ${fmtNum(inss.aliquotaEfetiva,1)}%)</label><input type="number" class="fi" value="${inss.valor}" disabled style="background:#F1F5F9;"/></div>
-      <div><label style="font-size:10px;color:var(--muted);">Adiantamento anterior (R$)</label><input type="number" class="fi" id="rh-adiantamento" value="${adiantamento}" min="0" step="0.01"/></div>
-      <div><label style="font-size:10px;color:var(--muted);">Desc. Vale Transp. (R$)</label><input type="number" class="fi" id="rh-desc-vt" value="${descVt}" min="0" step="0.01"/></div>
-      <div><label style="font-size:10px;color:var(--muted);">Outro desconto (R$)</label><input type="number" class="fi" id="rh-outro-desc" value="${outroDesc}" min="0" step="0.01"/></div>
+    <div style="${grade}">
+      ${campo('rh-faltas', 'Faltas sem justificativa (R$)', c.faltas, a.datasFaltas.length ? `${a.datasFaltas.length} dia(s): ${a.datasFaltas.join(', ')}` : 'Nenhuma no mês')}
+      ${campo('rh-dsr-faltas', 'DSR das faltas (R$)', c.dsrFaltas, 'Informado pela contabilidade')}
+      ${fixo(`INSS, ${fmtNum(c.inssAliq, 1)}% (R$)`, c.inss)}
+      ${campo('rh-adiantamento', 'Adiantamento (R$)', c.adiantamento, 'Recibos gerados aqui neste mês')}
+      ${campo('rh-desc-vt', 'Desc. vale-transporte (R$)', c.descVT)}
+      ${campo('rh-outro-desc', 'Outro desconto (R$)', c.outroDesc)}
     </div>
-    <div style="text-align:right;font-size:13px;font-weight:700;color:#DC2626;">Total Descontos: R$ ${fmtNum(totalDesc)}</div>
+    <div style="text-align:right;font-size:13px;font-weight:700;color:#DC2626;">Total de descontos: R$ ${fmtNum(totalDesc)}</div>
   </div>
-
   <div style="background:linear-gradient(135deg,#DCFCE7,#F0FDF4);border:2px solid #15803D;border-radius:10px;padding:14px;margin-bottom:14px;display:flex;justify-content:space-between;align-items:center;">
     <div style="font-weight:800;font-size:14px;color:#15803D;">💚 LÍQUIDO A RECEBER</div>
     <div style="font-size:24px;font-weight:900;color:#15803D;">R$ ${fmtNum(liquido)}</div>
   </div>
-
   <div style="display:flex;gap:8px;flex-wrap:wrap;">
     <button class="btn btn-primary" id="btn-rh-gerar-cc" data-colab="${_colabKey(colab)}" data-mes="${mesAno}">🖨️ Gerar Contracheque (2 vias)</button>
     <button class="btn btn-ghost" id="btn-rh-salvar-cc" data-colab="${_colabKey(colab)}" data-mes="${mesAno}">💾 Salvar no Histórico (sem imprimir)</button>
@@ -682,7 +687,11 @@ function renderViaImpressao(folha, colab, dados) {
     if (c.horaExtra > 0)     items.push({ cod:'5',   desc:'Hora extra 50%',              ref:c.horaExtraQtd?fmtNum(c.horaExtraQtd):'', venc:c.horaExtra, desc_:'' });
     if (c.dsr > 0)           items.push({ cod:'10',  desc:'(DSR) Repouso remunerado',    ref:'', venc:c.dsr, desc_:'' });
     if (c.adicVT > 0)        items.push({ cod:'503', desc:'Adic. Vale Transporte',       ref:'', venc:c.adicVT, desc_:'' });
+    if (c.comissao > 0)      items.push({ cod:'', desc:'Comissões', ref:'', venc:c.comissao, desc_:'' });
+    if (c.folgas > 0)        items.push({ cod:'', desc:'Folga trabalhada (em dobro)', ref:c.qtdFolgas?fmtNum(c.qtdFolgas):'', venc:c.folgas, desc_:'' });
     if (c.outroVenc > 0)     items.push({ cod:'',    desc:'Outros vencimentos',          ref:'', venc:c.outroVenc, desc_:'' });
+    if (c.faltas > 0)        items.push({ cod:'', desc:'Faltas sem justificativa', ref:c.qtdFaltas?fmtNum(c.qtdFaltas):'', venc:'', desc_:c.faltas });
+    if (c.dsrFaltas > 0)     items.push({ cod:'', desc:'DSR das faltas', ref:'', venc:'', desc_:c.dsrFaltas });
     if (c.inss > 0)          items.push({ cod:'71',  desc:'INSS',                        ref:'*'+fmtNum(c.inssAliq,2), venc:'', desc_:c.inss });
     if (c.adiantamento > 0)  items.push({ cod:'74',  desc:'Adiantamento salarial anterior', ref:'', venc:'', desc_:c.adiantamento });
     if (c.descVT > 0)        items.push({ cod:'504', desc:'Desc. Vale Transporte',       ref:'', venc:'', desc_:c.descVT });
@@ -989,31 +998,21 @@ export function bindRHFolhaEvents() {
     S._rhFolhaColab = e.target.value; S._rhFolhaDraft = null; render();
   });
   document.getElementById('rh-folha-mes')?.addEventListener('change', e => {
-    S._rhFolhaMes = e.target.value; render();
+    S._rhFolhaMes = e.target.value; S._rhFolhaDraft = null; render();
   });
   document.getElementById('rh-folha-tipo')?.addEventListener('change', e => {
     S._rhFolhaTipo = e.target.value; S._rhFolhaDraft = null; render();
   });
 
-  // Captura draft do contracheque a cada mudanca
-  const _capturaCC = () => {
-    const get = id => Number(document.getElementById(id)?.value)||0;
-    S._rhFolhaDraft = {
-      diasTrab: get('rh-dias-trab'),
-      horaExtraQtd: get('rh-he-qtd'),
-      horaExtra: get('rh-he-valor'),
-      dsr: get('rh-dsr'),
-      adicVT: get('rh-adic-vt'),
-      outroVenc: get('rh-outro-venc'),
-      adiantamento: get('rh-adiantamento'),
-      descVT: get('rh-desc-vt'),
-      outroDesc: get('rh-outro-desc'),
-    };
-  };
-  ['rh-dias-trab','rh-he-qtd','rh-he-valor','rh-dsr','rh-adic-vt','rh-outro-venc',
-   'rh-adiantamento','rh-desc-vt','rh-outro-desc'].forEach(id => {
-    document.getElementById(id)?.addEventListener('change', () => { _capturaCC(); render(); });
+  // Guarda só o campo que ela mexeu; o resto continua vindo do fechamento.
+  Object.entries(CAMPOS_CC).forEach(([id, k]) => {
+    document.getElementById(id)?.addEventListener('change', e => {
+      const d = { ...(S._rhFolhaDraft || {}), [k]: Number(e.target.value) || 0 };
+      if (k === 'horaExtraQtd') delete d.horaExtra; // muda as horas, recalcula o valor
+      S._rhFolhaDraft = d; render();
+    });
   });
+  document.getElementById('btn-rh-cc-auto')?.addEventListener('click', () => { S._rhFolhaDraft = null; render(); });
 
   // Captura adiantamento
   const _capturaAd = () => {
@@ -1033,16 +1032,10 @@ export function bindRHFolhaEvents() {
     if (!colabKey) { toast('Selecione uma colab', true); return; }
     const dados = getDadosColab(colabKey);
     if (!dados.salarioBase) { toast('Cadastre o salário base primeiro', true); return; }
-    _capturaCC();
-    const draft = S._rhFolhaDraft || {};
-    const sal = Number(dados.salarioBase)||0;
-    const baseInss = sal + Number(draft.horaExtra||0) + Number(draft.dsr||0);
-    const inss = calcINSS(baseInss);
-    const fgts = calcFGTS(sal);
-    const totalVenc = sal + Number(draft.horaExtra||0) + Number(draft.dsr||0) + Number(draft.adicVT||0) + Number(draft.outroVenc||0);
-    const totalDesc = inss.valor + Number(draft.adiantamento||0) + Number(draft.descVT||0) + Number(draft.outroDesc||0);
-    const liquido = totalVenc - totalDesc;
     const colab = getColabs().find(c => _colabKey(c) === colabKey);
+    const { c, a, totalVenc, totalDesc, liquido } = contaCC(colab, dados, mesAno);
+    if (a.carregando) { toast('Os dados do mês ainda estão carregando. Tente em alguns segundos.', true); return; }
+    if (liquido < 0) { toast('O líquido ficou negativo. Confira os descontos.', true); return; }
     const dataPagto = (() => {
       // 5o dia util do mes subsequente — simplifica: dia 5
       const [y,m] = mesAno.split('-').map(Number);
@@ -1054,21 +1047,7 @@ export function bindRHFolhaEvents() {
       colabKey, colabNome: colab?.name||'',
       tipo: 'contracheque', mesAno, createdAt: Date.now(),
       dataPagamento: dataPagto,
-      contracheque: {
-        salarioBase: sal,
-        diasTrab: draft.diasTrab || 31,
-        horaExtra: Number(draft.horaExtra||0),
-        horaExtraQtd: Number(draft.horaExtraQtd||0),
-        dsr: Number(draft.dsr||0),
-        adicVT: Number(draft.adicVT||0),
-        outroVenc: Number(draft.outroVenc||0),
-        inss: inss.valor, inssAliq: inss.aliquotaEfetiva,
-        baseINSS: baseInss,
-        fgts: fgts.valor, baseFGTS: sal, baseIRRF: baseInss - inss.valor,
-        adiantamento: Number(draft.adiantamento||0),
-        descVT: Number(draft.descVT||0),
-        outroDesc: Number(draft.outroDesc||0),
-      },
+      contracheque: c,
       totalVencimentos: totalVenc, totalDescontos: totalDesc, valorLiquido: liquido,
     };
     setFolhas([folha, ...getFolhas()]);
