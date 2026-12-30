@@ -1,5 +1,5 @@
 // ── PONTO ELETRONICO ─────────────────────────────────────────
-import { S } from '../state.js';
+import { S, papelReal } from '../state.js';
 import { $d } from '../utils/formatters.js';
 import { GET, POST, PUT, DELETE } from '../services/api.js';
 import { toast } from '../utils/helpers.js';
@@ -673,7 +673,7 @@ export function renderPonto() {
 <div class="card" style="max-width:640px;margin:0 auto 16px;">
   <div style="text-align:center;padding:6px 0 18px;">
     <div style="font-family:'Playfair Display',serif;font-size:20px;margin-bottom:2px">${S.user.name}</div>
-    <div style="font-size:12px;color:var(--muted)">${S.user.role} \u00B7 ${S.user.unit || '\u2014'}</div>
+    <div style="font-size:12px;color:var(--muted)">${papelReal()} \u00B7 ${S.user.unit || '\u2014'}</div>
     <div style="font-size:46px;font-weight:800;color:var(--ink);margin:14px 0 4px;font-variant-numeric:tabular-nums;letter-spacing:1px;" id="ponto-clock">${now}</div>
     <div style="font-size:12px;color:var(--muted)">${new Date().toLocaleDateString('pt-BR', { weekday: 'long', day: '2-digit', month: 'long', year: 'numeric' })}</div>
   </div>
@@ -773,8 +773,7 @@ export function renderPonto() {
   if (!canSeeAll) {
     return myCard + htmlMinhasCorrecoes() + myHistCard;
   }
-  // EDITAR/EXCLUIR registros de ponto: APENAS Administrador.
-  // Gerente e demais cargos so podem visualizar e bater o proprio ponto.
+  // EDITAR/EXCLUIR registros de ponto: Administrador e Gerente (30/dez/2026).
   const canEditPonto = _ehAdmin;
 
   // ── ADMIN VIEW ───────────────────────────────────────────
@@ -1380,7 +1379,7 @@ export function bindPontoEvents() {
         id: Date.now() + '_' + uid,
         userId: uid,
         userName: S.user.name || S.user.nome || '',
-        userRole: S.user.role || '',
+        userRole: papelReal(),
         date: todayStr,
         chegada: null, saidaAlmoco: null, voltaAlmoco: null,
         saidaIntervalo: null, voltaIntervalo: null, saida: null,

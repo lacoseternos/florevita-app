@@ -1,4 +1,4 @@
-import { S, ALL_PERMS, PERMS_DEFAULT } from '../state.js';
+import { S, ehGerenteReal, ALL_PERMS, PERMS_DEFAULT } from '../state.js';
 import { ini, rolec, esc } from '../utils/formatters.js';
 import { GET, POST, PUT, DELETE, PATCH } from '../services/api.js';
 import { toast } from '../utils/helpers.js';
@@ -54,9 +54,9 @@ ${list.length===0?`<div class="empty"><div class="empty-icon">\u{1F465}</div><p>
       <td style="font-size:11px">${u.unit||'\u2014'}</td>
       <td><span class="tag ${ativo?'t-green':'t-red'}">${ativo?'Ativo':'Inativo'}</span></td>
       <td style="white-space:nowrap">
-        <button class="btn btn-ghost btn-xs" type="button" onclick="showEditUserModal('${u._id}')" style="margin-right:4px">\u270F\uFE0F Editar</button>
+        ${ehGerenteReal()&&(u.role==='Administrador'||u.cargo==='admin')?'<span style="font-size:11px;color:var(--muted)">Só o administrador altera</span>':`<button class="btn btn-ghost btn-xs" type="button" onclick="showEditUserModal('${u._id}')" style="margin-right:4px">\u270F\uFE0F Editar</button>
         ${!isMe?`<button class="btn btn-ghost btn-xs" type="button" onclick="toggleUser('${u._id}',${ativo})">${ativo?'\u{1F512} Desativar':'\u{1F513} Ativar'}</button>
-        <button type="button" onclick="deleteUser('${u._id}')" style="background:var(--red-l);color:var(--red);border:1px solid rgba(220,38,38,.2);border-radius:6px;padding:3px 7px;cursor:pointer;font-size:12px;margin-left:4px;">\u{1F5D1}\uFE0F Excluir</button>`:''}
+        <button type="button" onclick="deleteUser('${u._id}')" style="background:var(--red-l);color:var(--red);border:1px solid rgba(220,38,38,.2);border-radius:6px;padding:3px 7px;cursor:pointer;font-size:12px;margin-left:4px;">\u{1F5D1}\uFE0F Excluir</button>`:''}`}
       </td>
     </tr>`;
   }).join('')}
@@ -67,7 +67,7 @@ ${list.length===0?`<div class="empty"><div class="empty-icon">\u{1F465}</div><p>
 
 export async function showNewUserModal(user=null){
   const edit=!!user;
-  const CARGOS=['Administrador','Gerente','Atendimento','Producao','Expedicao','Financeiro','Entregador'];
+  const CARGOS=[...(ehGerenteReal()?[]:['Administrador']),'Gerente','Atendimento','Producao','Expedicao','Financeiro','Entregador'];
   const UNIDADES=['Loja Novo Aleixo','Loja Allegro Mall','CDLE','Todas'];
   S._modal=`<div class="mo" id="mo" onclick="if(event.target===this){S._modal='';render();}">
   <div class="mo-box" style="max-width:500px;" onclick="event.stopPropagation()">

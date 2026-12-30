@@ -64,6 +64,26 @@ export let S = {
   _dashDate: 'today',
 };
 
+// ── GERENTE = ADMINISTRADOR (Marcia 30/dez/2026) ─────────────
+// O cargo Gerente tem as mesmas permissões do administrador em todas as telas.
+// Todo login passa por aqui: o papel vira 'Administrador' e o cargo real fica em
+// _roleReal (usado no menu, no ponto e no registro de atividades).
+export function comPoderDeAdmin(u) {
+  if (!u) return u;
+  const low = (v) => String(v || '').toLowerCase();
+  const gerente = low(u.role) === 'gerente' || low(u.cargo) === 'gerente'
+    || (u._roleReal === 'Gerente' && u.role === 'Administrador');
+  if (gerente) return { ...u, role: 'Administrador', _roleReal: 'Gerente' };
+  if (u._roleReal) { const { _roleReal, ...resto } = u; return resto; }
+  return u;
+}
+export const papelReal = (u = S.user) => u?._roleReal || u?.role || '';
+export const ehGerenteReal = (u = S.user) => u?._roleReal === 'Gerente';
+let _user = S.user;
+Object.defineProperty(S, 'user', {
+  get: () => _user, set: (u) => { _user = comPoderDeAdmin(u); }, enumerable: true, configurable: true,
+});
+
 // PDV state — taxas de entrega são definidas pelo admin nas Configurações
 // IMPORTANTE: DELIVERY_FEES e um OBJETO que NUNCA e reatribuido (so mutado
 // in-place). Isso permite declarar como const e evita bug de bundling onde
@@ -164,12 +184,8 @@ export const ALL_PERMS = [
 
 export const PERMS_DEFAULT = {
   Administrador:['*'],
-  // Gerente: acesso operacional completo, MAS sem modulos administrativos:
-  //   - NAO: config, ecommerce, backup, whatsapp, notasFiscais (menu), alertas
-  //   - users (Colaboradores): READ-ONLY — pode ver lista e sincronizar,
-  //     mas nao pode editar/criar/deletar (filtrado no colaboradores.js)
-  //   - NFC-e/NF-e sao emitidas a partir dos botoes no modulo Pedidos
-  Gerente:       ['dashboard','pdv','orders','caixa','clients','products','stock','etiquetas','cartoes','polaroids','recibos','production','delivery','financial','reports','ponto','commission','users'],
+  // Gerente: mesmas permissões do administrador (Marcia 30/dez/2026).
+  Gerente:       ['*'],
   Atendimento:   ['dashboard','orders','clients','products','pdv','ponto','caixa','cartoes','polaroids','etiquetas'],
   Producao:      ['orders','production','stock','products','ponto','cartoes','polaroids','etiquetas'],
   Expedicao:     ['orders','delivery','production','stock','ponto','cartoes','polaroids','etiquetas'],

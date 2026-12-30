@@ -1,4 +1,4 @@
-import { S, ALL_PERMS, PERMS_DEFAULT } from '../state.js';
+import { S, ehGerenteReal, ALL_PERMS, PERMS_DEFAULT } from '../state.js';
 import { $c, $d, ini, rolec, esc } from '../utils/formatters.js';
 import { GET, POST, PUT, DELETE } from '../services/api.js';
 import { toast } from '../utils/helpers.js';
@@ -113,8 +113,7 @@ export function renderColaboradores(){
   const cargoLow = String(S.user?.cargo || '').toLowerCase();
   const isAdmin = roleLow === 'administrador' || cargoLow === 'admin' || cargoLow === 'administrador';
   const isGerente = roleLow === 'gerente' || cargoLow === 'gerente';
-  // Gerente tem acesso READ-ONLY: pode ver lista + Sincronizar, mas nao edita
-  const readOnly = !isAdmin && isGerente;
+  const readOnly = !isAdmin && isGerente; // Gerente entra como administrador (state.js), então edita
   if (!isAdmin && !isGerente) return`
   <div class="empty card"><div class="empty-icon">🔒</div>
   <p style="font-weight:600">Acesso restrito</p>
@@ -267,7 +266,7 @@ ${list.map(c=>{
     </div>`:`<div style="background:var(--cream);border-radius:8px;padding:7px 10px;margin-bottom:10px;font-size:10px;color:var(--muted);">Sem comissoes configuradas — clique em ✏️ Editar para definir.</div>`}
 
     <div style="display:flex;gap:5px;">
-      ${readOnly ? `
+      ${readOnly || (ehGerenteReal() && c.cargo === 'Administrador') ? `
         <div style="flex:1;text-align:center;padding:6px;background:var(--cream);border-radius:6px;font-size:10px;color:var(--muted);">
           🔒 Edição restrita ao administrador
         </div>
@@ -606,7 +605,7 @@ export async function showColabModal(colabId=null, overrideCargo=null){
   // Modulos PROIBIDOS para Gerente (apenas admin acessa):
   // whatsapp, backup (estao no modal); users, config, ecommerce, notasFiscais
   // (fora do modal — controlados por can() e PERMS_DEFAULT)
-  const GERENTE_BLOCKED_MODS = ['whatsapp','backup'];
+  const GERENTE_BLOCKED_MODS = [];
 
   // Ao mudar cargo: re-abre modal preservando TODOS os dados digitados.
   // ANTES de re-renderizar, captura o estado atual do form em S._colabDraft.
@@ -678,7 +677,7 @@ export async function showColabModal(colabId=null, overrideCargo=null){
         const hint = document.createElement('div');
         hint.id = 'cl-gerente-hint';
         hint.style.cssText = 'font-size:11px;color:#065F46;background:#D1FAE5;padding:8px 10px;border-radius:6px;margin-top:4px;border:1px solid #6EE7B7;line-height:1.5;';
-        hint.innerHTML = '👑 <strong>Gerente — Acesso Operacional:</strong> todas unidades · Dashboard · PDV · Pedidos (inclusive emissão NFC-e/NF-e) · Caixa · Clientes · Produtos · Estoque · Produção · Expedição · Financeiro · Relatórios · Ponto.<br><br>🚫 <strong>Sem acesso:</strong> Usuários · Colaboradores · Configurações · E-commerce · Backup · WhatsApp · Notas Fiscais (menu) · Alertas.';
+        hint.innerHTML = '👑 <strong>Gerente:</strong> tem as mesmas permissões do Administrador em todo o sistema. Só não altera a conta do Administrador.';
         cargoEl.parentElement.appendChild(hint);
       }
     }

@@ -37,7 +37,7 @@ try {
   setTimeout(() => sessionStorage.removeItem('fv_force_reloaded'), 5000);
 } catch(_){}
 
-import { S, API, PDV, DELIVERY_FEES, saveDeliveryFees, resetPDV } from './state.js';
+import { S, papelReal, API, PDV, DELIVERY_FEES, saveDeliveryFees, resetPDV } from './state.js';
 import { toast, setPage, getPageFromURL } from './utils/helpers.js';
 import { $c, $d, sc, ini, esc, fmtOrderNum, productImgUrl } from './utils/formatters.js';
 import { GET, POST, PUT, PATCH, DELETE } from './services/api.js';
@@ -990,7 +990,7 @@ function renderApp(){
       const ehAG = role === 'administrador' || cargo === 'admin' || role === 'gerente' || cargo === 'gerente';
       if (!ehAG) return false;
     }
-    if ((n.hide||[]).includes(_isEntregador()?'Entregador':S.user?.role)) return false;
+    if ((n.hide||[]).includes(_isEntregador()?'Entregador':papelReal())) return false;
     // '_alwaysOn' = item visivel para qualquer colab logado (sem checar
     // modulos do cadastro). Usado por Meu Painel — toda colab tem direito
     // a ver o proprio painel pessoal mesmo sem outros modulos liberados.

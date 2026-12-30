@@ -1,5 +1,5 @@
 // ── HELPERS ──────────────────────────────────────────────────
-import { S } from '../state.js';
+import { S, papelReal } from '../state.js';
 import { _isEntregador } from '../services/auth.js';
 
 // ── TOAST ────────────────────────────────────────────────────
@@ -389,7 +389,7 @@ export function logActivity(type, order, meta){
     id: Date.now()+'_'+Math.random().toString(36).slice(2,7),
     userId: S.user._id,
     userName: S.user.name||S.user.nome||'',
-    userRole: S.user.role,
+    userRole: papelReal(),
     userEmail: (S.user.email||'').toLowerCase(),
     userUnit: S.user.unit||S.user.unidade||'',  // 07/jun: registra unidade
     colabId: S.user.colabId||S.user.id||S.user._id,
