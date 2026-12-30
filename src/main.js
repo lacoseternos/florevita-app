@@ -956,7 +956,7 @@ function renderApp(){
     {k:'expedicao',l:'Expedição',i:'📤',m:'delivery',s:'Operação',hide:['Entregador']},
     {k:'fotosEntrega',l:'Fotos das Entregas',i:'📷',m:'delivery',s:'Operação',hide:['Entregador']},
     {k:'ponto',l:'Ponto Eletrônico',i:'🕐',m:'ponto',s:'Operação'},
-    {k:'mensagens',l:'Mensagens Prontas',i:'💬',m:'_alwaysOn',s:'Operação',hide:['Entregador']},
+    {k:'mensagens',l:'Mensagens Prontas',i:'💬',m:'_alwaysOn',s:'Operação',hide:['Entregador','Contador']},
     // 💐 Orçamento de buquê: fica DENTRO do PDV (botão no topo), não no menu (Marcia 21/dez).
     {k:'financeiro',l:'Financeiro',i:'💰',m:'financial',s:'Financeiro'},
     {k:'notasFiscais',l:'Notas Fiscais',i:'🧾',m:'notasFiscais',s:'Financeiro'},
@@ -981,7 +981,7 @@ function renderApp(){
     {k:'avisos',l:'Avisos & Comunicados',i:'📣',m:'_alwaysOn',s:'Config', adminOrGerente:true},
     {k:'agenteTI',l:'Ajuda',i:'❓',m:'agenteTI',s:'Sistema'},
     {k:'ecommerce',l:'E-commerce',i:'🛒',m:'ecommerce',s:'E-commerce', adminOnly:true},
-    {k:'meuPainel',l:'Meu Painel',i:'👤',m:'_alwaysOn',s:'Principal', hide:['Administrador','Entregador']},
+    {k:'meuPainel',l:'Meu Painel',i:'👤',m:'_alwaysOn',s:'Principal', hide:['Administrador','Entregador','Contador']},
   ].filter(n => {
     if (n.adminOnly && S.user?.role !== 'Administrador') return false;
     if (n.adminOrGerente) {

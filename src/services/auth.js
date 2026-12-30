@@ -682,6 +682,11 @@ export function _redirectAfterLogin(user, colab){
     try { history.replaceState({page:'entregador'}, '', '/entregador'); } catch(_){}
     return;
   }
+  if (String(cargo).toLowerCase() === 'contador') {
+    S.page = 'rh';
+    try { history.replaceState({page:'rh'}, '', '/rh'); } catch(_){}
+    return;
+  }
   // ADMIN: sempre vai pra dashboard
   if (cargo === 'admin' || cargo === 'Administrador' || user.role === 'Administrador') {
     S.page='dashboard';

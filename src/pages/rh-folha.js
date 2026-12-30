@@ -11,7 +11,7 @@
 //   fv_rh_folhas  — historico de folhas geradas (contracheque + adiantamento)
 //
 // Empresa fixa: LACOS ETERNOS FLORICULTURA (do branding/config)
-import { S } from '../state.js';
+import { S, soConsulta } from '../state.js';
 import { $c } from '../utils/formatters.js';
 import { toast } from '../utils/helpers.js';
 import { getColabs } from '../services/auth.js';
@@ -390,7 +390,7 @@ ${colabs.map(c => {
       ${d.cpf ? `CPF: ${d.cpf}` : 'Sem CPF'}
     </div>
     <div style="display:flex;gap:6px;">
-      <button class="btn btn-primary btn-sm" data-rhfolha-edit="${k}" style="flex:1;">✏️ Editar dados</button>
+      <button class="btn btn-primary btn-sm" data-rhfolha-edit="${k}" style="flex:1;">${soConsulta() ? '👁️ Ver dados' : '✏️ Editar dados'}</button>
       <button class="btn btn-ghost btn-sm" data-rhfolha-gerar="${k}" ${!completo?'disabled':''} title="${completo?'Gerar contracheque/adiantamento':'Complete os dados primeiro'}">🧾</button>
     </div>
   </div>`;

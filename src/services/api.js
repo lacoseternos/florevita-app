@@ -1,4 +1,4 @@
-import { S, API } from '../state.js';
+import { S, API, soConsulta } from '../state.js';
 
 // ── API CALL — com timeout, rate-limit e renovação de sessão ──
 const _apiCalls = {};
@@ -8,6 +8,9 @@ let _api401Counter = 0;
 const _api401PageLoadedAt = Date.now();
 
 export async function api(method, path, body=null, cfg={}) {
+  if (method !== 'GET' && soConsulta() && !/^\/(auth|notifications|client-errors)(\/|$)|^\/audit-logs\/off-hours$|^\/avisos\/[^/]+\/leitura$/.test(path)) {
+    throw new Error('Seu acesso é só de consulta.');
+  }
   // Rate limit client-side: so aplica a GETs (que sao alta volume).
   // POST/PUT/PATCH/DELETE passam direto pra evitar bloquear acoes do usuario.
   if (method === 'GET') {

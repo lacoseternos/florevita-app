@@ -341,3 +341,11 @@ hr{border:none;border-top:1px solid var(--border);margin:12px 0;}
 .mob-nav-it.on{color:#C8736A;background:#FDF2F8;}
 
 @keyframes ldg{from{margin-left:0}to{margin-left:60%}}
+
+/* Contadora: só consulta (30/dez/2026) — esconde tudo o que grava em RH e Notas */
+.so-consulta .card:has(> div #rhx-add),
+.so-consulta [data-rh-edit], .so-consulta [data-rhx-del],
+.so-consulta [data-rhfolha-sub="gerar"], .so-consulta [data-rhfolha-gerar], .so-consulta [data-rhfolha-del],
+.so-consulta #btn-rh-salvar, .so-consulta #btn-rh-recuperar,
+.so-consulta [data-nfe-descartar], .so-consulta [data-nfe-consultar],
+.so-consulta [onclick*="descartarNotaFiscal"], .so-consulta [onclick*="consultarStatusNota"], .so-consulta [onclick*="enviarNotaEmail"] { display: none !important; }

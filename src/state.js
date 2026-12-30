@@ -79,9 +79,12 @@ export function comPoderDeAdmin(u) {
 }
 export const papelReal = (u = S.user) => u?._roleReal || u?.role || '';
 export const ehGerenteReal = (u = S.user) => u?._roleReal === 'Gerente';
+// Contadora (Marcia 30/dez/2026): só consulta. A classe no <body> esconde os
+// botões de gravar (main.css) e o servidor também recusa qualquer alteração.
+export const soConsulta = (u = S.user) => [u?.cargo, u?.role].some(v => String(v || '').toLowerCase() === 'contador');
 let _user = S.user;
 Object.defineProperty(S, 'user', {
-  get: () => _user, set: (u) => { _user = comPoderDeAdmin(u); }, enumerable: true, configurable: true,
+  get: () => _user, set: (u) => { _user = comPoderDeAdmin(u); try { document.body.classList.toggle('so-consulta', soConsulta(_user)); } catch (_) {} }, enumerable: true, configurable: true,
 });
 
 // PDV state — taxas de entrega são definidas pelo admin nas Configurações
