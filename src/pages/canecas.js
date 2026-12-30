@@ -11,10 +11,14 @@ import { FUNDOS_PADRAO } from '../utils/canecaFundos.js';
 export const GRUPO_CANECA = 'Arte de Caneca';
 const DPI = 300;
 const LS_MED = 'fv_caneca_medidas';
-const FONTES = ['Great Vibes', 'Dancing Script', 'Parisienne', 'Allura', 'Playfair Display', 'Poppins'];
+const FONTES = ['Great Vibes', 'Dancing Script', 'Parisienne', 'Allura', 'Alex Brush', 'Sacramento', 'Playfair Display', 'Cinzel', 'Cormorant Garamond', 'Poppins', 'Montserrat'];
 const MED_PADRAO = { larg: 21, alt: 10, espelhar: false, copias: 1 };
 
-const st = { fundo: 0, nome: '', frase: '', fonte: FUNDOS_PADRAO[0].fonte, cor: FUNDOS_PADRAO[0].cor, inicial: null, tam: 100, tamV: 100, pos: 40, pedido: '', busca: '' };
+// Lugar de cada texto: x/y = centro dele, de 0 a 1 dentro do PRÓPRIO lado da caneca; t = tamanho em %.
+const lugaresPadrao = () => ({ ini: { x: .5, y: .35, t: 100 }, nome: { x: .5, y: .71, t: 100 }, frase: { x: .5, y: .46, t: 100 } });
+const NOMES = { ini: 'Inicial', nome: 'Nome', frase: 'Frase' };
+// fonte/cor = inicial e frase; fonteN/corN = nome (Marcia 30/dez: são letras diferentes).
+const st = { fundo: 0, nome: '', frase: '', inicial: null, pedido: '', busca: '', lug: lugaresPadrao(), fonte: FUNDOS_PADRAO[0].fonte, fonteN: FUNDOS_PADRAO[0].fonteNome, cor: FUNDOS_PADRAO[0].cor, corN: FUNDOS_PADRAO[0].cor };
 // inicial null = automática (1ª letra do nome); texto = a equipe digitou outra.
 const inicialAuto = () => (st.nome.match(/\p{L}/u) || [''])[0].toUpperCase();
 const inicial = () => (st.inicial === null ? inicialAuto() : st.inicial).trim();
@@ -37,6 +41,30 @@ const cabemDuas = () => med.alt * 2 <= 19.6;
 
 async function render() { (await import('../main.js')).render(); }
 
+// Cada fundo trocado pode guardar o seu ajuste (lugares, letras e cores) na legenda da imagem.
+function lerAjuste(x) {
+  let a; try { a = JSON.parse(x?.legenda || ''); } catch (_) { return null; }
+  if (!a || typeof a !== 'object' || !a.lug) return null;
+  const p = lugaresPadrao(), cor = v => /^#[0-9a-f]{6}$/i.test(v) ? v : '#333333', fon = v => FONTES.includes(v) ? v : FONTES[0];
+  for (const k in p) { const q = a.lug[k] || {}; p[k] = { x: num(q.x, 0, 1, p[k].x), y: num(q.y, 0, 1, p[k].y), t: num(q.t, 40, 200, 100) }; }
+  return { lug: p, fonte: fon(a.fonte), fonteN: fon(a.fonteN), cor: cor(a.cor), corN: cor(a.corN) };
+}
+function aplicarAjuste() {
+  const i = st.fundo, f = FUNDOS_PADRAO[i], a = lerAjuste(_meus[i]);
+  if (a) Object.assign(st, a);
+  else { st.lug = lugaresPadrao(); if (!_meus[i]) Object.assign(st, { fonte: f.fonte, fonteN: f.fonteNome, cor: f.cor, corN: f.cor }); }
+}
+async function guardarAjuste() {
+  const x = _meus[st.fundo]; if (!x) return;
+  const b = document.getElementById('can-guardar'); b.disabled = true;
+  try {
+    const lug = {}; for (const k in st.lug) lug[k] = { x: +st.lug[k].x.toFixed(4), y: +st.lug[k].y.toFixed(4), t: st.lug[k].t };
+    const legenda = JSON.stringify({ lug, fonte: st.fonte, fonteN: st.fonteN, cor: st.cor, corN: st.corN });
+    await PATCH('/imagens-prontas/' + x._id, { legenda }); x.legenda = legenda;
+    toast('✅ Ajuste guardado no fundo ' + nomeFundo(st.fundo));
+  } catch (e) { toast('❌ ' + (e.message || 'Não consegui guardar'), true); } finally { b.disabled = false; }
+}
+
 async function carregarFundos(forcar) {
   if (_carregando || (_carregou && !forcar)) return;
   _carregando = true;
@@ -46,6 +74,7 @@ async function carregarFundos(forcar) {
     for (const x of (Array.isArray(l) ? l : [])) if (x.grupo === GRUPO_CANECA && x.ordem >= 1 && x.ordem <= 5) _meus[x.ordem - 1] = x;
   } catch (_) { toast('Não consegui carregar os fundos trocados. Usando os provisórios.', true); }
   finally { _carregou = true; _carregando = false; }
+  aplicarAjuste();
   if (S.page === 'canecas') render();
 }
 async function imagemDoFundo(i) {
@@ -62,12 +91,12 @@ let _linkFontes = null;
 function garantirFontes() {
   if (!_linkFontes) _linkFontes = new Promise(ok => {
     const l = document.createElement('link'); l.rel = 'stylesheet';
-    l.href = 'https://fonts.googleapis.com/css2?' + ['Great+Vibes', 'Dancing+Script:wght@700', 'Parisienne', 'Allura', 'Playfair+Display:wght@700', 'Poppins:wght@600'].map(f => 'family=' + f).join('&') + '&display=swap';
+    l.href = 'https://fonts.googleapis.com/css2?' + ['Great+Vibes', 'Dancing+Script:wght@700', 'Parisienne', 'Allura', 'Alex+Brush', 'Sacramento', 'Playfair+Display:wght@700', 'Cinzel:wght@600', 'Cormorant+Garamond:wght@600', 'Poppins:wght@600', 'Montserrat:wght@600'].map(f => 'family=' + f).join('&') + '&display=swap';
     l.onload = ok; l.onerror = ok; document.head.appendChild(l); setTimeout(ok, 5000);
   });
   return _linkFontes;
 }
-const peso = f => f === 'Poppins' ? 600 : (f === 'Playfair Display' || f === 'Dancing Script') ? 700 : 400;
+const peso = f => ['Poppins', 'Cinzel', 'Cormorant Garamond', 'Montserrat'].includes(f) ? 600 : (f === 'Playfair Display' || f === 'Dancing Script') ? 700 : 400;
 const fonteCss = (f, t) => `${peso(f)} ${t}px "${f}", "Georgia", serif`;
 async function carregarFonte(f, txt) {
   await garantirFontes();
@@ -84,61 +113,58 @@ function quebrar(c, txt, larg) {
   return out;
 }
 // O texto diminui sozinho até caber no lado dele (largura e altura).
-const medir = (c, t, tam) => { c.font = fonteCss(st.fonte, tam); return c.measureText(t); };
-function bloco(c, txt, tam, larg, altMax) {
-  for (let v = 0; v < 90; v++, tam *= .96) {
-    medir(c, '', tam); const l = quebrar(c, txt, larg);
-    const w = Math.max(0, ...l.map(x => medir(c, x, tam).width)), alt = l.length * tam * 1.2;
-    if (w <= larg && alt <= altMax) return { l, tam, alt };
-    if (tam < 8) return { l, tam, alt };
+const medir = (c, t, tam, fonte) => { c.font = fonteCss(fonte, tam); return c.measureText(t); };
+function bloco(c, txt, tam, larg, altMax, fonte) {
+  for (let v = 0; ; v++, tam *= .96) {
+    medir(c, '', tam, fonte); const l = quebrar(c, txt, larg);
+    const w = Math.max(0, ...l.map(x => medir(c, x, tam, fonte).width)), alt = l.length * tam * 1.2;
+    if ((w <= larg && alt <= altMax) || tam < 8 || v > 90) return { l, tam, alt, w };
   }
-  return { l: [], tam, alt: 0 };
 }
-function pintar(c, t, x, y, tam) {
-  c.font = fonteCss(st.fonte, tam); c.lineJoin = 'round'; c.fillStyle = st.cor;
+function pintar(c, t, x, y, tam, fonte, cor) {
+  c.font = fonteCss(fonte, tam); c.lineJoin = 'round'; c.fillStyle = cor;
   // Contorno claro bem suave, pra letra não sumir em cima de foto.
   c.strokeStyle = 'rgba(255,255,255,.75)'; c.lineWidth = tam * .05; c.strokeText(t, x, y); c.fillText(t, x, y);
 }
-function linhas(c, b, cx, y) { c.textAlign = 'center'; c.textBaseline = 'middle'; b.l.forEach((t, i) => pintar(c, t, cx, y + b.tam * 1.2 * (i + .5), b.tam)); }
-const topoDo = (A, alt) => A * .07 + (A * .86 - alt) * (st.pos / 100);
-
-// Frente: inicial grande e o nome embaixo.
-function escreverFrente(c, cx, W, A) {
-  const ini = inicial(), nome = st.nome.trim(), k = st.tam / 100; if (!ini && !nome) return;
-  const larg = W * .66; let n = { l: [], alt: 0 };
-  if (nome) {
-    let t = A * (ini ? .17 : .26) * k; const w = medir(c, nome, t).width;
-    if (w > larg && larg / w >= .6) t *= larg / w * .99;               // cabe numa linha só, um pouco menor
-    n = bloco(c, nome, t, larg, A * (ini ? .32 : .7));
+// Centro pedido, sem deixar o texto sair do lado dele.
+const dentro = (v, tam, max) => { const m = max * .025 + tam / 2; return m * 2 >= max ? max / 2 : Math.min(max - m, Math.max(m, v)); };
+let _caixas = {}; // onde cada texto ficou (0 a 1 da arte aberta), pra arrastar com o mouse
+function escreverTudo(c, L, A) {
+  const W = L / 2, xF = med.trocar ? W : 0, xV = med.trocar ? 0 : W, cx = {}; _caixas = cx;
+  const marca = (k, x, y, w, h) => { cx[k] = { x: x / L, y: y / A, w: w / L, h: h / A }; };
+  const ini = inicial(), nome = st.nome.trim(), frase = st.frase.trim();
+  if (ini) {
+    // Mede o desenho real da letra: as cursivas passam bastante da linha.
+    const p = st.lug.ini, m = medir(c, ini, 200, st.fonte), h0 = m.actualBoundingBoxAscent + m.actualBoundingBoxDescent, wAd = m.width;
+    c.textAlign = 'left'; c.textBaseline = 'alphabetic'; const m2 = medir(c, ini, 200, st.fonte), w0 = m2.actualBoundingBoxLeft + m2.actualBoundingBoxRight || wAd;
+    const e = Math.min(A * .42 * p.t / 100 / h0, W * .9 / w0, A * .92 / h0, (W * .66 * Math.max(1, p.t / 100)) / w0), w = w0 * e, h = h0 * e;
+    const x = xF + dentro(p.x * W, w, W) - w / 2, y = dentro(p.y * A, h, A) - h / 2;
+    pintar(c, ini, x + m2.actualBoundingBoxLeft * e, y + m2.actualBoundingBoxAscent * e, 200 * e, st.fonte, st.cor); marca('ini', x, y, w, h);
   }
-  if (!ini) { linhas(c, n, cx, topoDo(A, n.alt)); return; }
-  // Mede o desenho real da letra: as cursivas passam bastante da linha.
-  const vao = nome ? A * .035 : 0, m = medir(c, ini, 200), hm = m.actualBoundingBoxAscent + m.actualBoundingBoxDescent, wm = m.actualBoundingBoxLeft + m.actualBoundingBoxRight;
-  const ti = 200 * Math.min(A * (nome ? .42 : .6) * k / hm, W * .66 / wm, (A * .84 - n.alt - vao) / hm), e = ti / 200;
-  const alt = hm * e + vao + n.alt, y = topoDo(A, alt);
-  c.textAlign = 'left'; c.textBaseline = 'alphabetic'; const m2 = medir(c, ini, 200);
-  pintar(c, ini, cx - (m2.actualBoundingBoxRight - m2.actualBoundingBoxLeft) / 2 * e, y + m2.actualBoundingBoxAscent * e, ti);
-  linhas(c, n, cx, y + hm * e + vao);
-}
-// Verso: a frase.
-function escreverVerso(c, cx, W, A) {
-  const fr = st.frase.trim(); if (!fr) return;
-  const b = bloco(c, fr, A * .135 * st.tamV / 100, W * .66, A * .66); linhas(c, b, cx, topoDo(A, b.alt));
+  const texto = (k, txt, tam, altMax, x0, fonte, cor) => {
+    const p = st.lug[k], z = p.t / 100, larg = W * Math.min(.92, .66 * Math.max(1, z)); let t = tam * z;
+    if (k === 'nome') { const w = medir(c, txt, t, fonte).width; if (w > larg && larg / w >= .6) t *= larg / w * .99; } // cabe numa linha só, um pouco menor
+    const b = bloco(c, txt, t, larg, Math.min(A * .92, altMax * Math.max(1, z)), fonte);
+    const x = x0 + dentro(p.x * W, b.w, W), y = dentro(p.y * A, b.alt, A) - b.alt / 2;
+    c.textAlign = 'center'; c.textBaseline = 'middle';
+    b.l.forEach((l, i) => pintar(c, l, x, y + b.tam * 1.2 * (i + .5), b.tam, fonte, cor)); marca(k, x - b.w / 2, y, b.w, b.alt);
+  };
+  if (nome) texto('nome', nome, A * .15, A * .28, xF, st.fonteN, st.corN);
+  if (frase) texto('frase', frase, A * .135, A * .66, xV, st.fonte, st.cor);
 }
 const umLado = im => im.naturalWidth / im.naturalHeight < 1.5;
 async function montarArte(largPx) {
   const L = largPx, A = Math.round(largPx * med.alt / med.larg);
   const cv = document.createElement('canvas'); cv.width = L; cv.height = A; const c = cv.getContext('2d');
   c.fillStyle = '#fff'; c.fillRect(0, 0, L, A);
-  const [im] = await Promise.all([imagemDoFundo(st.fundo), carregarFonte(st.fonte, inicial() + st.nome + st.frase)]);
+  const [im] = await Promise.all([imagemDoFundo(st.fundo), carregarFonte(st.fonte, inicial() + st.frase), carregarFonte(st.fonteN, st.nome)]);
   if (im) {
     // Imagem deitada cobre a caneca toda; quadrada ou em pé se repete nos dois lados.
     const n = umLado(im) ? 2 : 1, W = L / n, k = Math.max(W / im.naturalWidth, A / im.naturalHeight), w = im.naturalWidth * k, h = im.naturalHeight * k;
     for (let i = 0; i < n; i++) { c.save(); c.beginPath(); c.rect(W * i, 0, W, A); c.clip(); c.drawImage(im, W * i + (W - w) / 2, (A - h) / 2, w, h); c.restore(); }
   }
   else FUNDOS_PADRAO[st.fundo].desenhar(c, L, A);
-  const fr = med.trocar ? .75 : .25;
-  escreverFrente(c, L * fr, L / 2, A); escreverVerso(c, L * (1 - fr), L / 2, A);
+  escreverTudo(c, L, A);
   return cv;
 }
 
@@ -158,22 +184,66 @@ function desenharCaneca(cv, arte, centro, alca) {
   c.fillStyle = '#F1F2F4'; c.strokeStyle = '#D5D8DE'; c.lineWidth = 2; c.beginPath(); c.ellipse(x0 + cw / 2, y0, cw / 2, ry, 0, 0, 7); c.fill(); c.stroke();
 }
 
-let _vez = 0;
+let _arte = null, _sel = '', _sobre = '', _guia = false;
+// Arte aberta + contorno do texto escolhido (o contorno não sai na impressão).
+function desenharPlana() {
+  const pl = document.getElementById('can-plana'); if (!pl || !_arte) return;
+  if (pl.width !== _arte.width || pl.height !== _arte.height) { pl.width = _arte.width; pl.height = _arte.height; }
+  const c = pl.getContext('2d'), L = pl.width, A = pl.height; c.drawImage(_arte, 0, 0);
+  for (const k of new Set([_sobre, _sel])) {
+    const b = _caixas[k]; if (!b) continue;
+    c.setLineDash([9, 6]); c.lineWidth = k === _sel ? 3 : 2; c.strokeStyle = '#2563EB'; c.strokeRect(b.x * L - 8, b.y * A - 8, b.w * L + 16, b.h * A + 16);
+    if (k === _sel && _guia) { const x = L * (b.x + b.w / 2 < .5 ? .25 : .75); c.strokeStyle = '#DB2777'; c.beginPath(); c.moveTo(x, 0); c.lineTo(x, A); c.stroke(); }
+  }
+  c.setLineDash([]);
+}
+// Uma montagem por vez: enquanto arrasta, o pedido mais novo entra no fim da atual.
+let _rodando = false, _denovo = false;
 async function atualizar() {
-  const v = ++_vez;
+  if (_rodando) { _denovo = true; return; }
+  _rodando = true;
   try {
-    const arte = await montarArte(1100); if (v !== _vez) return;
-    const pl = document.getElementById('can-plana'); if (!pl) return;
-    pl.width = arte.width; pl.height = arte.height; pl.getContext('2d').drawImage(arte, 0, 0);
-    // O meio da arte fica no lado oposto à alça: por isso a metade esquerda
-    // aparece com a alça à esquerda e a direita com a alça à direita.
-    const fr = med.trocar;
-    desenharCaneca(document.getElementById('can-m1'), arte, med.larg * (fr ? .75 : .25), fr ? 'dir' : 'esq');
-    desenharCaneca(document.getElementById('can-m2'), arte, med.larg * (fr ? .25 : .75), fr ? 'esq' : 'dir');
-  } catch (e) { console.warn('[caneca]', e); if (v === _vez) toast('❌ Não consegui abrir este fundo', true); }
+    do {
+      _denovo = false; _arte = await montarArte(1100);
+      const m1 = document.getElementById('can-m1'); if (!m1) return;
+      desenharPlana();
+      // O meio da arte fica no lado oposto à alça: por isso a metade esquerda
+      // aparece com a alça à esquerda e a direita com a alça à direita.
+      const fr = med.trocar;
+      desenharCaneca(m1, _arte, med.larg * (fr ? .75 : .25), fr ? 'dir' : 'esq');
+      desenharCaneca(document.getElementById('can-m2'), _arte, med.larg * (fr ? .25 : .75), fr ? 'esq' : 'dir');
+    } while (_denovo);
+  } catch (e) { console.warn('[caneca]', e); toast('❌ Não consegui abrir este fundo', true); }
+  finally { _rodando = false; if (_denovo) atualizar(); }
 }
 let _espera = null;
 const logo = () => { clearTimeout(_espera); _espera = setTimeout(atualizar, 120); };
+
+// Arrastar os textos na arte aberta (mouse, dedo ou setas do teclado).
+function ligarArrasto(pl) {
+  const ponto = e => { const b = pl.getBoundingClientRect(); return { x: (e.clientX - b.left) / b.width, y: (e.clientY - b.top) / b.height }; };
+  const pega = p => ['nome', 'ini', 'frase'].find(k => { const b = _caixas[k]; return b && p.x > b.x - .015 && p.x < b.x + b.w + .015 && p.y > b.y - .03 && p.y < b.y + b.h + .03; }) || '';
+  const lado = k => (k === 'frase') !== med.trocar ? .5 : 0;
+  // Parte de onde o texto está de verdade (ele pode ter sido segurado na borda).
+  const centro = k => { const b = _caixas[k]; return { x: (b.x + b.w / 2 - lado(k)) * 2, y: b.y + b.h / 2 }; };
+  let ini = null;
+  pl.onpointerdown = e => { const p = ponto(e), k = pega(p); _sel = k; if (k) { ini = { p, c: centro(k) }; pl.setPointerCapture(e.pointerId); pl.focus({ preventScroll: true }); e.preventDefault(); } desenharPlana(); };
+  pl.onpointermove = e => {
+    const p = ponto(e);
+    if (!ini) { const k = pega(p); pl.style.cursor = k ? 'grab' : 'default'; if (k !== _sobre) { _sobre = k; desenharPlana(); } return; }
+    pl.style.cursor = 'grabbing';
+    let x = ini.c.x + (p.x - ini.p.x) * 2; const y = ini.c.y + (p.y - ini.p.y);
+    _guia = Math.abs(x - .5) < .025; if (_guia) x = .5; // gruda no meio do lado
+    Object.assign(st.lug[_sel], { x: Math.min(1, Math.max(0, x)), y: Math.min(1, Math.max(0, y)) }); atualizar();
+  };
+  pl.onpointerup = pl.onpointercancel = () => { ini = null; _guia = false; pl.style.cursor = 'default'; desenharPlana(); };
+  pl.onpointerleave = () => { if (!ini && _sobre) { _sobre = ''; desenharPlana(); } };
+  pl.onblur = () => { _sel = ''; desenharPlana(); };
+  pl.onkeydown = e => {
+    const d = { ArrowLeft: [-.01, 0], ArrowRight: [.01, 0], ArrowUp: [0, -.01], ArrowDown: [0, .01] }[e.key]; if (!d || !_caixas[_sel]) return;
+    e.preventDefault(); const c = centro(_sel); Object.assign(st.lug[_sel], { x: c.x + d[0], y: c.y + d[1] }); atualizar();
+  };
+}
 
 // ── Pedidos com caneca ainda não entregues ───────────────────
 function pedidosComCaneca() {
@@ -230,8 +300,12 @@ export function renderCanecas() {
       <div class="card" style="padding:14px;">
         <div class="card-title" style="margin-bottom:9px;">Como vai ficar</div>
         <div style="display:grid;grid-template-columns:repeat(2,minmax(0,230px));justify-content:center;gap:18px;">${[1, 2].map(n => `<div style="text-align:center;"><canvas id="can-m${n}" width="420" height="400" style="width:100%;"></canvas><div style="font-size:11px;color:#64748B;">${['Frente', 'Verso'][n - 1]}</div></div>`).join('')}</div>
-        <div style="font-size:11.5px;color:#64748B;margin:12px 0 5px;">Arte aberta (${String(med.larg).replace('.', ',')} × ${String(med.alt).replace('.', ',')} cm)</div>
-        <canvas id="can-plana" style="width:100%;display:block;border:1px solid #E2E8F0;border-radius:8px;"></canvas>
+        <div style="font-size:11.5px;color:#64748B;margin:12px 0 5px;">Arte aberta (${String(med.larg).replace('.', ',')} × ${String(med.alt).replace('.', ',')} cm). <b style="color:#9F1239;">Arraste a inicial, o nome ou a frase para o lugar que quiser.</b></div>
+        <canvas id="can-plana" tabindex="0" aria-label="Arte aberta: arraste os textos" style="width:100%;display:block;outline:none;touch-action:none;border:1px solid #E2E8F0;border-radius:8px;"></canvas>
+        <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:10px;">
+          <button type="button" class="btn btn-ghost btn-sm" id="can-centro">Voltar ao lugar padrão</button>
+          ${gerencia() ? (_meus[st.fundo] ? '<button type="button" class="btn btn-primary btn-sm" id="can-guardar">💾 Guardar ajuste neste fundo</button><span style="font-size:11.5px;color:#64748B;">Lugares, letras e cores ficam prontos para toda a equipe.</span>' : '<span style="font-size:11.5px;color:#64748B;">Ao trocar este fundo pelo seu, você poderá guardar o ajuste dele.</span>') : ''}
+        </div>
       </div>
     </div>
     <div class="card" style="padding:14px;">
@@ -241,13 +315,11 @@ export function renderCanecas() {
         <div><label style="${rot}" for="can-nome">Nome (frente)</label><input class="fi" id="can-nome" maxlength="60" value="${esc(st.nome)}" placeholder="Ex.: Ana Clara"/></div>
       </div>
       <label style="${rot}" for="can-frase">Frase (verso)</label><textarea class="fi" id="can-frase" maxlength="160" rows="3" placeholder="Ex.: Você é especial" style="margin-bottom:11px;resize:vertical;">${esc(st.frase)}</textarea>
-      <div style="display:grid;grid-template-columns:1fr 58px;gap:9px;margin-bottom:11px;">
-        <div><label style="${rot}" for="can-fonte">Estilo da letra</label><select class="fi" id="can-fonte">${FONTES.map(f => `<option ${st.fonte === f ? 'selected' : ''}>${f}</option>`).join('')}</select></div>
-        <div><label style="${rot}" for="can-cor">Cor</label><input type="color" id="can-cor" value="${esc(st.cor)}" style="width:100%;height:38px;border:1px solid #E2E8F0;border-radius:8px;padding:3px;background:#fff;cursor:pointer;"/></div>
-      </div>
-      <label style="${rot}" for="can-tam">Tamanho da inicial e do nome</label><input type="range" id="can-tam" min="50" max="160" value="${st.tam}" style="width:100%;margin-bottom:9px;"/>
-      <label style="${rot}" for="can-tamv">Tamanho da frase</label><input type="range" id="can-tamv" min="50" max="160" value="${st.tamV}" style="width:100%;margin-bottom:9px;"/>
-      <label style="${rot}" for="can-pos">Altura do texto</label><input type="range" id="can-pos" min="0" max="100" value="${st.pos}" style="width:100%;margin-bottom:14px;"/>
+      ${[['can-fonte', 'can-cor', 'Letra da inicial e da frase', st.fonte, st.cor], ['can-fonten', 'can-corn', 'Letra do nome', st.fonteN, st.corN]].map(([a, b, t, fo, co]) => `<div style="display:grid;grid-template-columns:1fr 58px;gap:9px;margin-bottom:11px;">
+        <div><label style="${rot}" for="${a}">${t}</label><select class="fi" id="${a}" style="font-family:'${fo}';font-size:16px;">${FONTES.map(f => `<option style="font-family:'${f}';font-size:17px;" ${fo === f ? 'selected' : ''}>${f}</option>`).join('')}</select></div>
+        <div><label style="${rot}" for="${b}">Cor</label><input type="color" id="${b}" value="${esc(co)}" style="width:100%;height:38px;border:1px solid #E2E8F0;border-radius:8px;padding:3px;background:#fff;cursor:pointer;"/></div>
+      </div>`).join('')}
+      ${Object.keys(NOMES).map(k => `<label style="${rot}" for="can-t-${k}">Tamanho: ${NOMES[k].toLowerCase()}</label><input type="range" id="can-t-${k}" data-can-tam="${k}" min="40" max="200" value="${st.lug[k].t}" style="width:100%;margin-bottom:9px;"/>`).join('')}
       <div class="card-title" style="margin:4px 0 9px;border-top:1px solid #E2E8F0;padding-top:13px;">3. Imprima</div>
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-bottom:9px;">
         <div><label style="${rot}" for="can-larg">Largura (cm)</label><input class="fi" id="can-larg" inputmode="decimal" value="${String(med.larg).replace('.', ',')}"/></div>
@@ -283,8 +355,8 @@ async function comBotao(id, fn) {
   if (falta && !confirm(`A arte está ${falta}. Continuar assim?`)) return;
   const b = document.getElementById(id), t = b.textContent; b.disabled = true; b.textContent = 'Preparando…';
   try {
-    await carregarFonte(st.fonte, inicial() + st.nome + st.frase);
-    const ok = [...document.fonts].some(f => f.family.replace(/["']/g, '') === st.fonte && f.status === 'loaded');
+    await Promise.all([carregarFonte(st.fonte, inicial() + st.frase), carregarFonte(st.fonteN, st.nome)]);
+    const ok = [inicial() + st.frase.trim() && st.fonte, st.nome.trim() && st.fonteN].filter(Boolean).every(x => [...document.fonts].some(f => f.family.replace(/["']/g, '') === x && f.status === 'loaded'));
     if (!vazia() && !ok && !confirm('A letra escolhida não carregou (internet?). A arte sairia com outra letra. Continuar mesmo assim?')) return;
     await fn();
   } catch (e) { toast('❌ ' + (e.message || 'Não consegui gerar a arte'), true); } finally { b.disabled = false; b.textContent = t; }
@@ -321,14 +393,19 @@ async function trocarFundo(i, file) {
 export function bindCanecas() {
   const $ = id => document.getElementById(id); if (!$('can-nome')) return;
   document.querySelectorAll('[data-can-mini]').forEach(cv => FUNDOS_PADRAO[+cv.dataset.canMini].desenhar(cv.getContext('2d'), cv.width, cv.height));
-  document.querySelectorAll('[data-can-fundo]').forEach(b => b.onclick = () => { const i = +b.dataset.canFundo; st.fundo = i; if (!_meus[i]) { st.cor = FUNDOS_PADRAO[i].cor; st.fonte = FUNDOS_PADRAO[i].fonte; } render(); });
+  document.querySelectorAll('[data-can-fundo]').forEach(b => b.onclick = () => { const i = +b.dataset.canFundo; if (i === st.fundo) return; st.fundo = i; aplicarAjuste(); render(); });
   document.querySelectorAll('[data-can-trocar]').forEach(x => x.onchange = () => x.files[0] && trocarFundo(+x.dataset.canTrocar, x.files[0]));
   document.querySelectorAll('[data-can-voltar]').forEach(b => b.onclick = async () => { const x = _meus[+b.dataset.canVoltar]; if (!x || !confirm('Voltar ao fundo original? A imagem que está agora será apagada.')) return; try { await DELETE('/imagens-prontas/' + x._id); await carregarFundos(true); toast('Fundo original de volta'); } catch (e) { toast('❌ ' + (e.message || 'Não consegui voltar'), true); } });
   const pedidos = () => document.querySelectorAll('[data-can-pedido]').forEach(b => b.onclick = () => { const p = pedidosComCaneca().find(x => x.k === b.dataset.canPedido); if (!p) return; st.pedido = p.k; st.nome = p.nome; st.frase = p.frase; st.inicial = null; render(); });
   pedidos();
   $('can-busca').oninput = e => { st.busca = e.target.value; $('can-lista').innerHTML = listaPedidos(); pedidos(); };
-  for (const [id, k, n] of [['can-nome', 'nome'], ['can-frase', 'frase'], ['can-cor', 'cor'], ['can-tam', 'tam', 1], ['can-tamv', 'tamV', 1], ['can-inicial', 'inicial'], ['can-pos', 'pos', 1]]) $(id).oninput = e => { st[k] = n ? +e.target.value : e.target.value; if (k === 'nome' && st.inicial === null) $('can-inicial').value = inicial(); logo(); };
-  $('can-fonte').onchange = e => { st.fonte = e.target.value; atualizar(); };
+  for (const [id, k] of [['can-nome', 'nome'], ['can-frase', 'frase'], ['can-cor', 'cor'], ['can-corn', 'corN'], ['can-inicial', 'inicial']]) $(id).oninput = e => { st[k] = e.target.value; if (k === 'nome' && st.inicial === null) $('can-inicial').value = inicial(); logo(); };
+  document.querySelectorAll('[data-can-tam]').forEach(x => x.oninput = () => { st.lug[x.dataset.canTam].t = +x.value; atualizar(); });
+  for (const [id, k] of [['can-fonte', 'fonte'], ['can-fonten', 'fonteN']]) $(id).onchange = e => { st[k] = e.target.value; e.target.style.fontFamily = `'${st[k]}'`; atualizar(); };
+  ligarArrasto($('can-plana'));
+  $('can-centro').onclick = () => { st.lug = lugaresPadrao(); render(); };
+  if ($('can-guardar')) $('can-guardar').onclick = guardarAjuste;
+  garantirFontes();
   const medida = () => { med.larg = num($('can-larg').value, 5, 28, MED_PADRAO.larg); med.alt = num($('can-alt').value, 4, 19, MED_PADRAO.alt); guardarMedidas(); render(); };
   $('can-larg').onchange = medida; $('can-alt').onchange = medida;
   $('can-espelho').onchange = e => { med.espelhar = e.target.checked; guardarMedidas(); };
@@ -336,6 +413,6 @@ export function bindCanecas() {
   $('can-duas').onchange = e => { med.copias = e.target.checked ? 2 : 1; guardarMedidas(); };
   $('can-imprimir').onclick = () => comBotao('can-imprimir', imprimir);
   $('can-baixar').onclick = () => comBotao('can-baixar', baixar);
-  $('can-limpar').onclick = () => { Object.assign(st, { nome: '', frase: '', inicial: null, pedido: '', tam: 100, tamV: 100, pos: 40 }); render(); };
+  $('can-limpar').onclick = () => { Object.assign(st, { nome: '', frase: '', inicial: null, pedido: '' }); aplicarAjuste(); render(); };
   atualizar();
 }

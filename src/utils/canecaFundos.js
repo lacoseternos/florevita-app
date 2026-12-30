@@ -67,30 +67,30 @@ function porLado(c, L, A, embaixo, emcima) {
 }
 
 export const FUNDOS_PADRAO = [
-  { nome: 'Rosas', cor: '#8B1E46', fonte: 'Great Vibes', desenhar(c, L, A) {
+  { nome: 'Rosas', cor: '#8B1E46', fonte: 'Great Vibes', fonteNome: 'Playfair Display', desenhar(c, L, A) {
     base(c, L, A, '#FFF7F8', '#FDE7EC'); const v = ['#7C9A72', '#9DB58F', '#5F7F5C'], r = ['#F4A7BC', '#E16A8E', '#B93A66'], p = ['#FFE1E8', '#F7B7C8', '#E58AA5'];
     porLado(c, L, A, u => { ramo(c, u * .05, -u * .1, u * .5, .12, v, u * .11); ramo(c, u * .12, -u * .05, u * .5, 1.42, v, u * .11);
       rosa(c, u * .1, -u * .1, u * .18, r); rosa(c, u * .31, -u * .04, u * .11, p); rosa(c, u * .05, -u * .31, u * .1, p); },
     u => { ramo(c, -u * .06, u * .04, u * .36, -1.72, v, u * .09); ramo(c, -u * .03, u * .06, u * .34, 3.3, v, u * .09); rosa(c, -u * .07, u * .07, u * .13, r); rosa(c, -u * .22, u * .03, u * .075, p); });
   } },
-  { nome: 'Girassóis', cor: '#5B3412', fonte: 'Dancing Script', desenhar(c, L, A) {
+  { nome: 'Girassóis', cor: '#5B3412', fonte: 'Dancing Script', fonteNome: 'Poppins', desenhar(c, L, A) {
     base(c, L, A, '#FFFDF4', '#FFF2CC'); const v = ['#5E8B3A', '#7FA653', '#466F2C'];
     porLado(c, L, A, u => { ramo(c, u * .05, -u * .1, u * .52, .1, v, u * .12); ramo(c, u * .12, -u * .05, u * .5, 1.42, v, u * .12);
       girassol(c, u * .11, -u * .11, u * .2); girassol(c, u * .34, -u * .04, u * .11); },
     u => { ramo(c, -u * .05, u * .04, u * .36, -1.72, v, u * .1); ramo(c, -u * .03, u * .06, u * .34, 3.3, v, u * .1); girassol(c, -u * .07, u * .07, u * .14); });
   } },
-  { nome: 'Folhagem', cor: '#2F4F3E', fonte: 'Playfair Display', desenhar(c, L, A) {
+  { nome: 'Folhagem', cor: '#2F4F3E', fonte: 'Playfair Display', fonteNome: 'Great Vibes', desenhar(c, L, A) {
     base(c, L, A, '#FFFFFF', '#F4F8F3'); const a = ['#6F9280', '#93B0A0', '#557766'], b = ['#A9BF9A', '#C5D4B8', '#8CA67D'];
     porLado(c, L, A, u => { ramo(c, u * .1, u * .03, u * .5, .75, b, u * .1); ramo(c, 0, u * .02, u * .66, .1, a, u * .13); ramo(c, u * .02, u * .01, u * .6, 1.47, a, u * .12); },
     u => { ramo(c, -u * .06, -u * .03, u * .34, 3.85, b, u * .08); ramo(c, 0, -u * .02, u * .46, 3.24, a, u * .1); ramo(c, 0, 0, u * .44, -1.68, a, u * .1); });
   } },
-  { nome: 'Corações', cor: '#A3123A', fonte: 'Parisienne', desenhar(c, L, A) {
+  { nome: 'Corações', cor: '#A3123A', fonte: 'Parisienne', fonteNome: 'Playfair Display', desenhar(c, L, A) {
     base(c, L, A, '#FFF5F6', '#FFDDE3'); const cs = ['#E5486D', '#F28BA3', '#C81E4A', '#F9B9C6'];
     // Espalha a partir do canto: grandes na ponta, pequenos chegando perto do texto.
     const nuvem = (u, n, alc, sx, sy, semente) => { const q = sorteio(semente); for (let k = 0; k < n; k++) { const d = Math.pow(q(), .8), an = q() * 1.57, t = u * (.13 - d * .1) * (.7 + q() * .5), g = (q() - .5) * .9; c.globalAlpha = 1 - d * .45; coracao(c, sx * Math.cos(an) * d * alc * u, sy * Math.sin(an) * d * alc * u, t, g, cs[Math.floor(q() * 4)]); } c.globalAlpha = 1; };
     porLado(c, L, A, u => nuvem(u, 34, .5, 1, -1, 91), u => nuvem(u, 20, .36, -1, 1, 415));
   } },
-  { nome: 'Festa', cor: '#3B2A6B', fonte: 'Dancing Script', desenhar(c, L, A) {
+  { nome: 'Festa', cor: '#3B2A6B', fonte: 'Dancing Script', fonteNome: 'Poppins', desenhar(c, L, A) {
     base(c, L, A, '#FFFFFF', '#FFF8EE'); const q = sorteio(2026), cs = ['#F0527A', '#FFB52E', '#3DB7A4', '#6C63D9', '#FF7F50'], W = L / 2;
     for (let i = 0; i < 520; i++) { const x = q() * L, y = q() * A, g = q() * 6.3, k = q(), t = A * (.01 + q() * .014), cor = cs[Math.floor(q() * 5)];
       // Livre: uma moldura arredondada no meio de cada lado.
