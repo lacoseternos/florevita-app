@@ -3,7 +3,7 @@
 // servidor só guarda os fundos trocados pela gerência (grupo "Arte de Caneca"
 // das imagens prontas).
 import { S } from '../state.js';
-import { GET, POST, PATCH, DELETE } from '../services/api.js';
+import { GET, POST, PUT, PATCH, DELETE } from '../services/api.js';
 import { toast } from '../utils/helpers.js';
 import { esc } from '../utils/formatters.js';
 import { FUNDOS_PADRAO } from '../utils/canecaFundos.js';
@@ -16,14 +16,17 @@ const MED_PADRAO = { larg: 21, alt: 10, espelhar: false, copias: 1 };
 
 // Lugar de cada texto: x/y = centro dele, de 0 a 1 dentro do PRÓPRIO lado da caneca; t = tamanho em %.
 const lugaresPadrao = () => ({ ini: { x: .5, y: .35, t: 100 }, nome: { x: .5, y: .71, t: 100 }, frase: { x: .5, y: .46, t: 100 } });
-const NOMES = { ini: 'Inicial', nome: 'Nome', frase: 'Frase' };
-// fonte/cor = inicial e frase; fonteN/corN = nome (Marcia 30/dez: são letras diferentes).
-const st = { fundo: 0, nome: '', frase: '', inicial: null, pedido: '', busca: '', lug: lugaresPadrao(), fonte: FUNDOS_PADRAO[0].fonte, fonteN: FUNDOS_PADRAO[0].fonteNome, cor: FUNDOS_PADRAO[0].cor, corN: FUNDOS_PADRAO[0].cor };
+// Fonte e cor próprias de cada texto (Marcia 30/dez): I = inicial, N = nome, sem letra = frase.
+const TEXTOS = [['ini', 'Inicial', 'fonteI', 'corI'], ['nome', 'Nome', 'fonteN', 'corN'], ['frase', 'Frase', 'fonte', 'cor']];
+const estiloPadrao = f => ({ fonteI: f.fonte, fonteN: f.fonteNome, fonte: f.fonte, corI: f.cor, corN: f.cor, cor: f.cor });
+const st = { fundo: 0, nome: '', frase: '', inicial: null, pedido: '', numero: '', busca: '', aba: 'pedidos', lug: lugaresPadrao(), ...estiloPadrao(FUNDOS_PADRAO[0]) };
 // inicial null = automática (1ª letra do nome); texto = a equipe digitou outra.
 const inicialAuto = () => (st.nome.match(/\p{L}/u) || [''])[0].toUpperCase();
 const inicial = () => (st.inicial === null ? inicialAuto() : st.inicial).trim();
 let med = lerMedidas();
-let _meus = {};          // posição (0–4) → imagem trocada pela gerência
+let _meus = {};          // posição → imagem da gerência (0–4 = fundos originais; 5 em diante = modelos novos)
+let _fontes = [];        // fontes anexadas pela gerência: { _id, nome }
+let _artes = [], _artesEm = 0, _artesCarregando = false; // artes salvas nos pedidos
 let _carregou = false, _carregando = false;
 const _imgs = new Map(); // id+versão → Image
 
@@ -34,7 +37,9 @@ function lerMedidas() {
 }
 function guardarMedidas() { try { localStorage.setItem(LS_MED, JSON.stringify(med)); } catch (_) {} }
 const gerencia = () => /admin|gerente/.test(`${S.user?.cargo || ''} ${S.user?.role || ''}`.toLowerCase());
-const nomeFundo = i => _meus[i]?.titulo || FUNDOS_PADRAO[i].nome;
+const nomeFundo = i => _meus[i]?.titulo || FUNDOS_PADRAO[i]?.nome || 'Modelo';
+const modelos = () => [...FUNDOS_PADRAO.keys(), ...Object.keys(_meus).map(Number).filter(i => i >= FUNDOS_PADRAO.length).sort((a, b) => a - b)];
+const todasFontes = () => [...FONTES, ..._fontes.map(f => f.nome)];
 const px = cm => Math.round(cm / 2.54 * DPI);
 // Duas artes na mesma A4 deitada só quando cabem com margem de 5 mm e 4 mm entre elas.
 const cabemDuas = () => med.alt * 2 <= 19.6;
@@ -45,36 +50,111 @@ async function render() { (await import('../main.js')).render(); }
 function lerAjuste(x) {
   let a; try { a = JSON.parse(x?.legenda || ''); } catch (_) { return null; }
   if (!a || typeof a !== 'object' || !a.lug) return null;
-  const p = lugaresPadrao(), cor = v => /^#[0-9a-f]{6}$/i.test(v) ? v : '#333333', fon = v => FONTES.includes(v) ? v : FONTES[0];
+  const p = lugaresPadrao(), cor = v => /^#[0-9a-f]{6}$/i.test(v) ? v : '#333333', fon = v => todasFontes().includes(v) ? v : FONTES[0];
   for (const k in p) { const q = a.lug[k] || {}; p[k] = { x: num(q.x, 0, 1, p[k].x), y: num(q.y, 0, 1, p[k].y), t: num(q.t, 40, 200, 100) }; }
-  return { lug: p, fonte: fon(a.fonte), fonteN: fon(a.fonteN), cor: cor(a.cor), corN: cor(a.corN) };
+  return { lug: p, fonteI: fon(a.fonteI || a.fonte), fonteN: fon(a.fonteN), fonte: fon(a.fonte), corI: cor(a.corI || a.cor), corN: cor(a.corN), cor: cor(a.cor) };
 }
 function aplicarAjuste() {
   const i = st.fundo, f = FUNDOS_PADRAO[i], a = lerAjuste(_meus[i]);
   if (a) Object.assign(st, a);
-  else { st.lug = lugaresPadrao(); if (!_meus[i]) Object.assign(st, { fonte: f.fonte, fonteN: f.fonteNome, cor: f.cor, corN: f.cor }); }
+  else { st.lug = lugaresPadrao(); if (!_meus[i] && f) Object.assign(st, estiloPadrao(f)); }
 }
-async function guardarAjuste() {
-  const x = _meus[st.fundo]; if (!x) return;
+const receita = () => {
+  const lug = {}; for (const k in st.lug) lug[k] = { x: +st.lug[k].x.toFixed(4), y: +st.lug[k].y.toFixed(4), t: st.lug[k].t };
+  return { lug, fonteI: st.fonteI, fonteN: st.fonteN, fonte: st.fonte, corI: st.corI, corN: st.corN, cor: st.cor };
+};
+// Fundo original (desenhado no computador) vira imagem quando a gerência dá outro nome ou salva predefinição nele.
+async function comoModelo(i, mais) {
+  if (_meus[i]) return PATCH('/imagens-prontas/' + _meus[i]._id, mais);
+  const gera = (w, q) => { const c = document.createElement('canvas'); c.width = w; c.height = Math.round(w * med.alt / med.larg); const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); FUNDOS_PADRAO[i].desenhar(x, c.width, c.height); return c.toDataURL('image/jpeg', q); };
+  return POST('/imagens-prontas', { grupo: GRUPO_CANECA, titulo: nomeFundo(i), ordem: i + 1, foto: gera(2400, .92), miniatura: gera(300, .8), legenda: JSON.stringify({ ...estiloPadrao(FUNDOS_PADRAO[i]), lug: lugaresPadrao() }), ...mais });
+}
+// Recarrega os modelos sem perder o que está sendo montado.
+async function recarregarModelos() { const agora = receita(); await carregarFundos(true, true); Object.assign(st, agora); render(); }
+async function salvarPredefinicao() {
   const b = document.getElementById('can-guardar'); b.disabled = true;
-  try {
-    const lug = {}; for (const k in st.lug) lug[k] = { x: +st.lug[k].x.toFixed(4), y: +st.lug[k].y.toFixed(4), t: st.lug[k].t };
-    const legenda = JSON.stringify({ lug, fonte: st.fonte, fonteN: st.fonteN, cor: st.cor, corN: st.corN });
-    await PATCH('/imagens-prontas/' + x._id, { legenda }); x.legenda = legenda;
-    toast('✅ Ajuste guardado no fundo ' + nomeFundo(st.fundo));
-  } catch (e) { toast('❌ ' + (e.message || 'Não consegui guardar'), true); } finally { b.disabled = false; }
+  try { await comoModelo(st.fundo, { legenda: JSON.stringify(receita()) }); await recarregarModelos(); toast('✅ Predefinição salva no modelo ' + nomeFundo(st.fundo)); }
+  catch (e) { toast('❌ ' + (e.message || 'Não consegui salvar'), true); } finally { b.disabled = false; }
+}
+async function renomear(i) {
+  const n = (prompt('Nome do modelo:', nomeFundo(i)) || '').trim().slice(0, 30); if (!n || n === nomeFundo(i)) return;
+  try { await comoModelo(i, { titulo: n }); await recarregarModelos(); toast('✅ Nome alterado para ' + n); }
+  catch (e) { toast('❌ ' + (e.message || 'Não consegui mudar o nome'), true); }
 }
 
-async function carregarFundos(forcar) {
+// ── Artes salvas nos pedidos ─────────────────────────────────
+const arteDo = k => _artes.find(a => a.orderId + ':' + a.item === k);
+async function carregarArtes(forcar) {
+  if (_artesCarregando || (!forcar && Date.now() - _artesEm < 60000)) return;
+  _artesCarregando = true;
+  try { const q = st.aba === 'artes' ? st.busca.trim() : ''; const l = await GET('/canecas/artes' + (q ? '?q=' + encodeURIComponent(q) : '')); if (Array.isArray(l)) { _artes = l; pintarLista(); } }
+  catch (_) {} finally { _artesEm = Date.now(); _artesCarregando = false; }
+}
+function abrirArte(a) {
+  const d = a.dados || {}, i = modelos().find(x => d.modeloId ? _meus[x]?._id === d.modeloId : x === d.fundo && !_meus[x]);
+  Object.assign(st, { pedido: a.orderId + ':' + a.item, numero: a.pedido, nome: d.nome || '', frase: d.frase || '', inicial: d.inicial ?? null, fundo: i ?? (FUNDOS_PADRAO[d.fundo] ? d.fundo : 0) });
+  const e = lerAjuste({ legenda: JSON.stringify(d) }); if (e) Object.assign(st, e);
+  const mudou = i === undefined || (d.modeloFoto && _meus[i]?.miniatura !== undefined && d.modeloFoto !== marcaFoto(_meus[i]));
+  const semFonte = [d.fonteI, d.fonteN, d.fonte].filter(x => x && !todasFontes().includes(x));
+  render();
+  if (mudou) toast('⚠️ O modelo "' + (d.modeloNome || '') + '" mudou ou foi excluído depois que esta arte foi salva. Confira antes de imprimir.', true);
+  else if (semFonte.length) toast('⚠️ A fonte ' + semFonte[0] + ' não existe mais. Confira antes de imprimir.', true);
+  else toast('✅ Arte do pedido #' + a.pedido + ' aberta');
+}
+// Impressão digital curta da imagem do modelo, pra saber se ela foi trocada.
+const marcaFoto = x => { let h = 0; for (const c of x?.miniatura || '') h = (h * 31 + c.charCodeAt(0)) | 0; return String(h); };
+async function salvarNoPedido() {
+  const n = st.numero.replace(/\D/g, ''); if (!n) { toast('Escolha um pedido na lista ou digite o número dele', true); document.getElementById('can-numero')?.focus(); return; }
+  const m = _meus[st.fundo], mini = await montarArte(420);
+  const dados = { ...receita(), fundo: st.fundo, modeloId: m?._id || '', modeloNome: nomeFundo(st.fundo), modeloFoto: m ? marcaFoto(m) : '', nome: st.nome, frase: st.frase, inicial: st.inicial };
+  const [orderId, item] = st.pedido.split(':');
+  const corpo = { ...(st.pedido ? { orderId, item: +item } : { pedido: n }), dados, miniatura: mini.toDataURL('image/jpeg', .8) };
+  let a;
+  try { a = await PUT('/canecas/artes', { ...corpo, substituir: !!(st.pedido && arteDo(st.pedido)) }); }
+  catch (e) {
+    if (!/já tem uma arte/i.test(e.message || '')) throw e;
+    if (!confirm('O pedido #' + n + ' já tem uma arte salva. Substituir pela nova?')) return;
+    a = await PUT('/canecas/artes', { ...corpo, substituir: true });
+  }
+  _artes = [a, ..._artes.filter(x => x._id !== a._id)]; st.pedido = a.orderId + ':' + a.item; st.numero = a.pedido;
+  toast('✅ Arte salva no pedido #' + a.pedido + (a.cliente ? ' · ' + a.cliente : '')); setTimeout(render, 0);
+}
+
+// ── Fontes da loja ───────────────────────────────────────────
+async function anexarFonte(file) {
+  if (file.size > 4 * 1024 * 1024) return toast('Fonte grande demais (máximo 4 MB)', true);
+  const nome = (prompt('Nome da fonte:', file.name.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' ').slice(0, 40)) || '').trim(); if (!nome) return;
+  if (todasFontes().some(f => f.toLowerCase() === nome.toLowerCase())) return toast('Já existe uma fonte com esse nome', true);
+  try {
+    const buf = await file.arrayBuffer();
+    try { await new FontFace('teste', buf.slice(0)).load(); } catch (_) { throw new Error('Este arquivo não abriu como fonte. Use TTF, OTF, WOFF ou WOFF2.'); }
+    const arquivo = await new Promise((ok, erro) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1]); r.onerror = erro; r.readAsDataURL(file); });
+    const f = await POST('/canecas/fontes', { nome, arquivo }); _fontes.push(f); toast('✅ Fonte ' + f.nome + ' adicionada. Escolha em Inicial, Nome ou Frase.'); render();
+  } catch (e) { toast('❌ ' + (e.message || 'Não consegui adicionar a fonte'), true); }
+}
+const _fontesProntas = new Map();
+function carregarFonteDaLoja(nome) {
+  const f = _fontes.find(x => x.nome === nome); if (!f) return null;
+  if (!_fontesProntas.has(f._id)) _fontesProntas.set(f._id, (async () => {
+    const r = await GET('/canecas/fontes/' + f._id), b = Uint8Array.from(atob(r.arquivo), c => c.charCodeAt(0));
+    document.fonts.add(await new FontFace(nome, b.buffer).load());
+  })().catch(e => { _fontesProntas.delete(f._id); console.warn('[caneca] fonte', e); }));
+  return _fontesProntas.get(f._id);
+}
+
+async function carregarFundos(forcar, manter) {
   if (_carregando || (_carregou && !forcar)) return;
   _carregando = true;
   try {
-    const l = await GET('/imagens-prontas');
+    const [l, fo] = await Promise.all([GET('/imagens-prontas'), GET('/canecas/fontes').catch(() => null)]);
+    if (Array.isArray(fo)) _fontes = fo;
     _meus = {};
-    for (const x of (Array.isArray(l) ? l : [])) if (x.grupo === GRUPO_CANECA && x.ordem >= 1 && x.ordem <= 5) _meus[x.ordem - 1] = x;
+    for (const x of (Array.isArray(l) ? l : [])) if (x.grupo === GRUPO_CANECA && x.ordem >= 1) { let i = x.ordem - 1; if (_meus[i]) { i = FUNDOS_PADRAO.length; while (_meus[i]) i++; } _meus[i] = x; }
+    if (!modelos().includes(st.fundo)) st.fundo = 0;
   } catch (_) { toast('Não consegui carregar os fundos trocados. Usando os provisórios.', true); }
   finally { _carregou = true; _carregando = false; }
-  aplicarAjuste();
+  if (manter) return;
+  if (!st.pedido) aplicarAjuste();
   if (S.page === 'canecas') render();
 }
 async function imagemDoFundo(i) {
@@ -99,6 +179,7 @@ function garantirFontes() {
 const peso = f => ['Poppins', 'Cinzel', 'Cormorant Garamond', 'Montserrat'].includes(f) ? 600 : (f === 'Playfair Display' || f === 'Dancing Script') ? 700 : 400;
 const fonteCss = (f, t) => `${peso(f)} ${t}px "${f}", "Georgia", serif`;
 async function carregarFonte(f, txt) {
+  const daLoja = carregarFonteDaLoja(f); if (daLoja) return daLoja;
   await garantirFontes();
   try { await Promise.race([document.fonts.load(fonteCss(f, 60), txt || 'Aá'), new Promise(r => setTimeout(r, 4000))]); } catch (_) {}
 }
@@ -135,11 +216,11 @@ function escreverTudo(c, L, A) {
   const ini = inicial(), nome = st.nome.trim(), frase = st.frase.trim();
   if (ini) {
     // Mede o desenho real da letra: as cursivas passam bastante da linha.
-    const p = st.lug.ini, m = medir(c, ini, 200, st.fonte), h0 = m.actualBoundingBoxAscent + m.actualBoundingBoxDescent, wAd = m.width;
-    c.textAlign = 'left'; c.textBaseline = 'alphabetic'; const m2 = medir(c, ini, 200, st.fonte), w0 = m2.actualBoundingBoxLeft + m2.actualBoundingBoxRight || wAd;
+    const p = st.lug.ini, m = medir(c, ini, 200, st.fonteI), h0 = m.actualBoundingBoxAscent + m.actualBoundingBoxDescent, wAd = m.width;
+    c.textAlign = 'left'; c.textBaseline = 'alphabetic'; const m2 = medir(c, ini, 200, st.fonteI), w0 = m2.actualBoundingBoxLeft + m2.actualBoundingBoxRight || wAd;
     const e = Math.min(A * .42 * p.t / 100 / h0, W * .9 / w0, A * .92 / h0, (W * .66 * Math.max(1, p.t / 100)) / w0), w = w0 * e, h = h0 * e;
     const x = xF + dentro(p.x * W, w, W) - w / 2, y = dentro(p.y * A, h, A) - h / 2;
-    pintar(c, ini, x + m2.actualBoundingBoxLeft * e, y + m2.actualBoundingBoxAscent * e, 200 * e, st.fonte, st.cor); marca('ini', x, y, w, h);
+    pintar(c, ini, x + m2.actualBoundingBoxLeft * e, y + m2.actualBoundingBoxAscent * e, 200 * e, st.fonteI, st.corI); marca('ini', x, y, w, h);
   }
   const texto = (k, txt, tam, altMax, x0, fonte, cor) => {
     const p = st.lug[k], z = p.t / 100, larg = W * Math.min(.92, .66 * Math.max(1, z)); let t = tam * z;
@@ -157,7 +238,7 @@ async function montarArte(largPx) {
   const L = largPx, A = Math.round(largPx * med.alt / med.larg);
   const cv = document.createElement('canvas'); cv.width = L; cv.height = A; const c = cv.getContext('2d');
   c.fillStyle = '#fff'; c.fillRect(0, 0, L, A);
-  const [im] = await Promise.all([imagemDoFundo(st.fundo), carregarFonte(st.fonte, inicial() + st.frase), carregarFonte(st.fonteN, st.nome)]);
+  const [im] = await Promise.all([imagemDoFundo(st.fundo), carregarFonte(st.fonteI, inicial()), carregarFonte(st.fonte, st.frase), carregarFonte(st.fonteN, st.nome)]);
   if (im) {
     // Imagem deitada cobre a caneca toda; quadrada ou em pé se repete nos dois lados.
     const n = umLado(im) ? 2 : 1, W = L / n, k = Math.max(W / im.naturalWidth, A / im.naturalHeight), w = im.naturalWidth * k, h = im.naturalHeight * k;
@@ -262,18 +343,42 @@ function pedidosComCaneca() {
 }
 function listaPedidos() {
   const l = pedidosComCaneca();
+  if (st.aba === 'artes') return listaArtes();
   if (!l.length) return `<div style="padding:18px 6px;text-align:center;color:#94A3B8;font-size:13px;">${st.busca ? 'Nenhuma caneca com essa busca' : 'Nenhum pedido com caneca em aberto'}</div>`;
   return l.map(p => `<button type="button" data-can-pedido="${esc(p.k)}" style="display:block;width:100%;text-align:left;background:${st.pedido === p.k ? '#FDF2F4' : '#fff'};border:1.5px solid ${st.pedido === p.k ? '#9F1239' : '#E2E8F0'};border-radius:10px;padding:9px 11px;margin-bottom:7px;cursor:pointer;">
-      <div style="display:flex;justify-content:space-between;gap:8px;font-size:12px;"><b style="color:#9F1239;">#${esc(p.n)}</b><span style="color:#64748B;">${esc(p.dia.split('-').reverse().slice(0, 2).join('/'))}</span></div>
+      <div style="display:flex;justify-content:space-between;gap:8px;font-size:12px;"><b style="color:#9F1239;">#${esc(p.n)}${arteDo(p.k) ? ' <span style="color:#15803D;">✅ Arte salva</span>' : ''}</b><span style="color:#64748B;">${esc(p.dia.split('-').reverse().slice(0, 2).join('/'))}</span></div>
       <div style="font-size:12.5px;color:#1E293B;font-weight:600;margin-top:2px;">${esc(p.cliente)}</div>
       <div style="font-size:11.5px;color:#64748B;">${p.qtd > 1 ? p.qtd + '× ' : ''}${esc(p.produto)}</div>
       ${p.nome || p.frase ? `<div style="font-size:12px;color:#15803D;margin-top:3px;">${esc(p.nome)}${p.frase ? ` “${esc(p.frase)}”` : ''}</div>` : `<div style="font-size:11.5px;color:#B45309;margin-top:3px;">Sem nome preenchido${p.obs ? '. Observação: ' + esc(p.obs.slice(0, 140)) : ''}</div>`}
     </button>`).join('');
 }
 
+function listaArtes() {
+  if (!_artes.length) return `<div style="padding:18px 6px;text-align:center;color:#94A3B8;font-size:13px;">${st.busca ? 'Nenhuma arte com essa busca' : 'Nenhuma arte salva ainda'}</div>`;
+  return _artes.map(a => `<div style="position:relative;margin-bottom:7px;"><button type="button" data-can-arte="${esc(a._id)}" style="display:block;width:100%;text-align:left;background:${st.pedido === a.orderId + ':' + a.item ? '#FDF2F4' : '#fff'};border:1.5px solid ${st.pedido === a.orderId + ':' + a.item ? '#9F1239' : '#E2E8F0'};border-radius:10px;padding:8px;cursor:pointer;">
+      ${/^data:image\//.test(a.miniatura || '') ? `<img src="${esc(a.miniatura)}" alt="" style="display:block;width:100%;border-radius:6px;margin-bottom:6px;"/>` : ''}
+      <div style="font-size:12px;"><b style="color:#9F1239;">#${esc(a.pedido)}</b> <span style="color:#1E293B;font-weight:600;">${esc(a.cliente)}</span></div>
+      <div style="font-size:11px;color:#64748B;">${esc(new Date(a.updatedAt).toLocaleDateString('pt-BR'))}${a.salvoPor ? ' · ' + esc(a.salvoPor) : ''}</div></button>
+      ${gerencia() ? `<button type="button" data-can-arte-x="${esc(a._id)}" aria-label="Excluir arte do pedido ${esc(a.pedido)}" title="Excluir arte" style="position:absolute;right:6px;bottom:6px;background:none;border:none;cursor:pointer;font-size:13px;">🗑️</button>` : ''}</div>`).join('');
+}
+function pintarLista() { const l = document.getElementById('can-lista'); if (l) { l.innerHTML = listaPedidos(); ligarLista(); } }
+function ligarLista() {
+  document.querySelectorAll('[data-can-pedido]').forEach(b => b.onclick = () => {
+    const p = pedidosComCaneca().find(x => x.k === b.dataset.canPedido); if (!p) return;
+    const a = arteDo(p.k); if (a) return abrirArte(a);
+    Object.assign(st, { pedido: p.k, numero: p.n, nome: p.nome, frase: p.frase, inicial: null }); render();
+  });
+  document.querySelectorAll('[data-can-arte]').forEach(b => b.onclick = () => { const a = _artes.find(x => x._id === b.dataset.canArte); if (a) abrirArte(a); });
+  document.querySelectorAll('[data-can-arte-x]').forEach(b => b.onclick = async () => {
+    const a = _artes.find(x => x._id === b.dataset.canArteX); if (!a || !confirm('Excluir a arte salva do pedido #' + a.pedido + '?')) return;
+    try { await DELETE('/canecas/artes/' + a._id); _artes = _artes.filter(x => x !== a); pintarLista(); toast('Arte excluída'); } catch (e) { toast('❌ ' + (e.message || 'Não consegui excluir'), true); }
+  });
+}
+
 // ── TELA ─────────────────────────────────────────────────────
 export function renderCanecas() {
   if (!_carregou) carregarFundos();
+  carregarArtes();
   const rot = 'font-size:12px;font-weight:700;color:#475569;display:block;margin:0 0 5px;';
   return `<style>
     .can-grade{display:grid;grid-template-columns:270px minmax(0,1fr) 300px;gap:16px;align-items:start;}
@@ -283,19 +388,20 @@ export function renderCanecas() {
   </style>
   <div class="can-grade">
     <div class="card can-ped" style="padding:14px;">
-      <div class="card-title" style="margin-bottom:8px;">Pedidos com caneca</div>
-      <input class="fi" id="can-busca" placeholder="Buscar pedido ou cliente..." value="${esc(st.busca)}" style="margin-bottom:9px;font-size:12px;"/>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:9px;">${[['pedidos', 'Pedidos'], ['artes', 'Artes salvas']].map(([k, l]) => `<button type="button" class="btn ${st.aba === k ? 'btn-primary' : 'btn-ghost'} btn-sm" data-can-aba="${k}">${l}</button>`).join('')}</div>
+      <input class="fi" id="can-busca" placeholder="${st.aba === 'artes' ? 'Puxar arte: nº do pedido ou cliente...' : 'Buscar pedido ou cliente...'}" value="${esc(st.busca)}" style="margin-bottom:9px;font-size:12px;"/>
       <div id="can-lista" style="max-height:520px;overflow-y:auto;">${listaPedidos()}</div>
     </div>
     <div style="min-width:0;">
       <div class="card" style="padding:14px;margin-bottom:14px;">
-        <div class="card-title" style="margin-bottom:9px;">1. Escolha o fundo</div>
-        <div class="can-fundos">${FUNDOS_PADRAO.map((f, i) => `<div>
+        <div class="card-title" style="margin-bottom:9px;">1. Escolha o modelo</div>
+        <div class="can-fundos">${modelos().map(i => `<div>
           <button type="button" data-can-fundo="${i}" aria-pressed="${st.fundo === i}" style="display:block;width:100%;padding:0;border:3px solid ${st.fundo === i ? '#9F1239' : '#E2E8F0'};border-radius:10px;overflow:hidden;cursor:pointer;background:#fff;">
             ${_meus[i] ? `<img src="${esc(_meus[i].miniatura)}" alt="" style="display:block;width:100%;aspect-ratio:${med.larg}/${med.alt};object-fit:cover;"/>` : `<canvas data-can-mini="${i}" width="260" height="${Math.round(260 * med.alt / med.larg)}" style="display:block;width:100%;"></canvas>`}
             <span style="display:block;font-size:11.5px;font-weight:700;color:#334155;padding:5px 4px;">${esc(nomeFundo(i))}</span></button>
-          ${gerencia() ? `<div style="display:flex;gap:8px;justify-content:center;margin-top:3px;font-size:11px;"><label style="color:#9F1239;font-weight:700;cursor:pointer;text-decoration:underline;">Trocar<input type="file" accept="image/*" data-can-trocar="${i}" style="display:none;"/></label>${_meus[i] ? `<button type="button" data-can-voltar="${i}" style="background:none;border:none;padding:0;font-size:11px;color:#64748B;text-decoration:underline;cursor:pointer;">Original</button>` : ''}</div>` : ''}
-        </div>`).join('')}</div>
+          ${gerencia() ? `<div style="display:flex;flex-wrap:wrap;gap:3px 8px;justify-content:center;margin-top:3px;font-size:11px;"><button type="button" data-can-nome-modelo="${i}" style="background:none;border:none;padding:0;font-size:11px;color:#9F1239;font-weight:700;text-decoration:underline;cursor:pointer;">Nome</button><label style="color:#9F1239;font-weight:700;cursor:pointer;text-decoration:underline;">Imagem<input type="file" accept="image/*" data-can-trocar="${i}" style="display:none;"/></label>${_meus[i] ? `<button type="button" data-can-voltar="${i}" style="background:none;border:none;padding:0;font-size:11px;color:#64748B;text-decoration:underline;cursor:pointer;">${FUNDOS_PADRAO[i] ? 'Original' : 'Excluir'}</button>` : ''}</div>` : ''}
+        </div>`).join('')}
+        ${gerencia() ? `<label style="display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;min-height:82px;border:2px dashed #CBD5E1;border-radius:10px;color:#9F1239;font-size:12px;font-weight:700;cursor:pointer;text-align:center;"><span style="font-size:20px;line-height:1;">+</span>Novo modelo<input type="file" accept="image/*" id="can-novo" style="display:none;"/></label>` : ''}</div>
       </div>
       <div class="card" style="padding:14px;">
         <div class="card-title" style="margin-bottom:9px;">Como vai ficar</div>
@@ -304,7 +410,7 @@ export function renderCanecas() {
         <canvas id="can-plana" tabindex="0" aria-label="Arte aberta: arraste os textos" style="width:100%;display:block;outline:none;touch-action:none;border:1px solid #E2E8F0;border-radius:8px;"></canvas>
         <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:10px;">
           <button type="button" class="btn btn-ghost btn-sm" id="can-centro">Voltar ao lugar padrão</button>
-          ${gerencia() ? (_meus[st.fundo] ? '<button type="button" class="btn btn-primary btn-sm" id="can-guardar">💾 Guardar ajuste neste fundo</button><span style="font-size:11.5px;color:#64748B;">Lugares, letras e cores ficam prontos para toda a equipe.</span>' : '<span style="font-size:11.5px;color:#64748B;">Ao trocar este fundo pelo seu, você poderá guardar o ajuste dele.</span>') : ''}
+          ${gerencia() ? '<button type="button" class="btn btn-primary btn-sm" id="can-guardar">💾 Salvar predefinição</button><span style="font-size:11.5px;color:#64748B;">Lugares, tamanhos, fontes e cores deste modelo ficam prontos para toda a equipe.</span>' : ''}
         </div>
       </div>
     </div>
@@ -315,12 +421,17 @@ export function renderCanecas() {
         <div><label style="${rot}" for="can-nome">Nome (frente)</label><input class="fi" id="can-nome" maxlength="60" value="${esc(st.nome)}" placeholder="Ex.: Ana Clara"/></div>
       </div>
       <label style="${rot}" for="can-frase">Frase (verso)</label><textarea class="fi" id="can-frase" maxlength="160" rows="3" placeholder="Ex.: Você é especial" style="margin-bottom:11px;resize:vertical;">${esc(st.frase)}</textarea>
-      ${[['can-fonte', 'can-cor', 'Letra da inicial e da frase', st.fonte, st.cor], ['can-fonten', 'can-corn', 'Letra do nome', st.fonteN, st.corN]].map(([a, b, t, fo, co]) => `<div style="display:grid;grid-template-columns:1fr 58px;gap:9px;margin-bottom:11px;">
-        <div><label style="${rot}" for="${a}">${t}</label><select class="fi" id="${a}" style="font-family:'${fo}';font-size:16px;">${FONTES.map(f => `<option style="font-family:'${f}';font-size:17px;" ${fo === f ? 'selected' : ''}>${f}</option>`).join('')}</select></div>
-        <div><label style="${rot}" for="${b}">Cor</label><input type="color" id="${b}" value="${esc(co)}" style="width:100%;height:38px;border:1px solid #E2E8F0;border-radius:8px;padding:3px;background:#fff;cursor:pointer;"/></div>
+      ${TEXTOS.map(([k, l, fo, co]) => `<div style="border-top:1px solid #F1F5F9;padding-top:9px;margin-bottom:9px;">
+        <div style="display:grid;grid-template-columns:1fr 52px;gap:9px;margin-bottom:6px;">
+          <div><label style="${rot}" for="can-f-${k}">Fonte ${k === 'ini' ? 'da inicial' : k === 'nome' ? 'do nome' : 'da frase'}</label><select class="fi" id="can-f-${k}" data-can-fonte="${fo}" style="font-family:'${esc(st[fo])}';font-size:16px;">${todasFontes().map(f => `<option value="${esc(f)}" style="font-family:'${esc(f)}';font-size:17px;" ${st[fo] === f ? 'selected' : ''}>${esc(f)}</option>`).join('')}</select></div>
+          <div><label style="${rot}" for="can-c-${k}">Cor</label><input type="color" id="can-c-${k}" data-can-cor="${co}" value="${esc(st[co])}" style="width:100%;height:38px;border:1px solid #E2E8F0;border-radius:8px;padding:3px;background:#fff;cursor:pointer;"/></div>
+        </div>
+        <label style="display:flex;gap:8px;align-items:center;font-size:11.5px;color:#64748B;">Tamanho<input type="range" aria-label="Tamanho: ${l.toLowerCase()}" data-can-tam="${k}" min="40" max="200" value="${st.lug[k].t}" style="flex:1;min-width:0;"/></label>
       </div>`).join('')}
-      ${Object.keys(NOMES).map(k => `<label style="${rot}" for="can-t-${k}">Tamanho: ${NOMES[k].toLowerCase()}</label><input type="range" id="can-t-${k}" data-can-tam="${k}" min="40" max="200" value="${st.lug[k].t}" style="width:100%;margin-bottom:9px;"/>`).join('')}
-      <div class="card-title" style="margin:4px 0 9px;border-top:1px solid #E2E8F0;padding-top:13px;">3. Imprima</div>
+      ${gerencia() ? `<div style="display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;margin-bottom:12px;font-size:12px;"><label style="color:#9F1239;font-weight:700;cursor:pointer;text-decoration:underline;">+ Anexar fonte nova<input type="file" id="can-nova-fonte" accept=".ttf,.otf,.woff,.woff2" style="display:none;"/></label>${_fontes.map(f => `<span style="background:#F1F5F9;border-radius:999px;padding:2px 4px 2px 9px;font-size:11.5px;color:#334155;">${esc(f.nome)} <button type="button" data-can-fonte-x="${esc(f._id)}" aria-label="Excluir fonte ${esc(f.nome)}" style="background:none;border:none;color:#64748B;cursor:pointer;">✕</button></span>`).join('')}</div>` : ''}
+      <div class="card-title" style="margin:4px 0 9px;border-top:1px solid #E2E8F0;padding-top:13px;">3. Salve no pedido ou imprima</div>
+      <label style="${rot}" for="can-numero">Pedido</label>
+      <div style="display:grid;grid-template-columns:92px 1fr;gap:8px;margin-bottom:12px;"><input class="fi" id="can-numero" inputmode="numeric" maxlength="12" value="${esc(st.numero)}" placeholder="Nº" style="font-weight:700;"/><button type="button" class="btn btn-primary" id="can-salvar">💾 Salvar neste pedido</button></div>
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-bottom:9px;">
         <div><label style="${rot}" for="can-larg">Largura (cm)</label><input class="fi" id="can-larg" inputmode="decimal" value="${String(med.larg).replace('.', ',')}"/></div>
         <div><label style="${rot}" for="can-alt">Altura (cm)</label><input class="fi" id="can-alt" inputmode="decimal" value="${String(med.alt).replace('.', ',')}"/></div>
@@ -328,7 +439,7 @@ export function renderCanecas() {
       <label style="display:flex;gap:8px;align-items:center;font-size:12.5px;color:#334155;margin-bottom:7px;cursor:pointer;"><input type="checkbox" id="can-espelho" ${med.espelhar ? 'checked' : ''}/> Espelhar (para sublimação)</label>
       <label style="display:flex;gap:8px;align-items:center;font-size:12.5px;color:#334155;margin-bottom:7px;cursor:pointer;"><input type="checkbox" id="can-trocar" ${med.trocar ? 'checked' : ''}/> Inverter frente e verso</label>
       <label style="display:flex;gap:8px;align-items:center;font-size:12.5px;color:#334155;margin-bottom:12px;cursor:pointer;"><input type="checkbox" id="can-duas" ${med.copias === 2 && cabemDuas() ? 'checked' : ''} ${cabemDuas() ? '' : 'disabled'}/> Duas iguais na mesma folha${cabemDuas() ? '' : ' (só até 9,8 cm de altura)'}</label>
-      <button type="button" class="btn btn-primary" id="can-imprimir" style="width:100%;margin-bottom:8px;">🖨️ Imprimir em A4</button>
+      <button type="button" class="btn btn-ghost" id="can-imprimir" style="width:100%;margin-bottom:8px;">🖨️ Imprimir em A4</button>
       <button type="button" class="btn btn-ghost" id="can-baixar" style="width:100%;margin-bottom:8px;">⬇️ Baixar imagem</button>
       <button type="button" id="can-limpar" style="width:100%;background:none;border:none;color:#64748B;font-size:12px;text-decoration:underline;cursor:pointer;">Limpar e começar outra</button>
     </div>
@@ -355,8 +466,8 @@ async function comBotao(id, fn) {
   if (falta && !confirm(`A arte está ${falta}. Continuar assim?`)) return;
   const b = document.getElementById(id), t = b.textContent; b.disabled = true; b.textContent = 'Preparando…';
   try {
-    await Promise.all([carregarFonte(st.fonte, inicial() + st.frase), carregarFonte(st.fonteN, st.nome)]);
-    const ok = [inicial() + st.frase.trim() && st.fonte, st.nome.trim() && st.fonteN].filter(Boolean).every(x => [...document.fonts].some(f => f.family.replace(/["']/g, '') === x && f.status === 'loaded'));
+    await Promise.all([carregarFonte(st.fonteI, inicial()), carregarFonte(st.fonte, st.frase), carregarFonte(st.fonteN, st.nome)]);
+    const ok = [inicial() && st.fonteI, st.frase.trim() && st.fonte, st.nome.trim() && st.fonteN].filter(Boolean).every(x => [...document.fonts].some(f => f.family.replace(/["']/g, '') === x && f.status === 'loaded'));
     if (!vazia() && !ok && !confirm('A letra escolhida não carregou (internet?). A arte sairia com outra letra. Continuar mesmo assim?')) return;
     await fn();
   } catch (e) { toast('❌ ' + (e.message || 'Não consegui gerar a arte'), true); } finally { b.disabled = false; b.textContent = t; }
@@ -375,18 +486,18 @@ async function imprimir() {
   await Promise.all([...d.images].map(i => i.decode())); f.contentWindow.focus(); f.contentWindow.print(); setTimeout(() => URL.revokeObjectURL(url), 120000);
 }
 
-async function trocarFundo(i, file) {
+async function trocarFundo(i, file, novoNome) {
   toast('⏳ Salvando o fundo…');
   const url = URL.createObjectURL(file);
   try {
     const im = new Image(); im.src = url; await im.decode();
     // Corta na proporção da arte e guarda no máximo 2.400 px (21 cm em ~300 dpi).
     const gera = (w, q) => { const L = w, A = Math.round(w * med.alt / (umLado(im) ? med.larg / 2 : med.larg)), c = document.createElement('canvas'); c.width = L; c.height = A; const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, L, A); const k = Math.max(L / im.naturalWidth, A / im.naturalHeight), iw = im.naturalWidth * k, ih = im.naturalHeight * k; x.drawImage(im, (L - iw) / 2, (A - ih) / 2, iw, ih); return c.toDataURL('image/jpeg', q); };
-    const body = { grupo: GRUPO_CANECA, titulo: file.name.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' ').slice(0, 24) || 'Fundo ' + (i + 1), ordem: i + 1, foto: gera(umLado(im) ? 1240 : 2400, .92), miniatura: gera(300, .8) };
+    const body = { grupo: GRUPO_CANECA, titulo: novoNome || nomeFundo(i), ordem: i + 1, foto: gera(umLado(im) ? 1240 : 2400, .92), miniatura: gera(300, .8) };
     if (_meus[i]) await PATCH('/imagens-prontas/' + _meus[i]._id, body); else await POST('/imagens-prontas', body);
-    st.fundo = i; await carregarFundos(true);
+    st.fundo = i; await carregarFundos(true, true); if (novoNome) st.lug = lugaresPadrao(); render();
     const pequena = im.naturalWidth < (umLado(im) ? 800 : 1600);
-    toast(pequena ? '⚠️ Fundo salvo, mas a imagem é pequena e pode sair borrada.' : umLado(im) ? '✅ Fundo trocado. A imagem se repete na frente e no verso.' : '✅ Fundo trocado para toda a equipe', pequena);
+    toast(pequena ? '⚠️ Modelo salvo, mas a imagem é pequena e pode sair borrada.' : umLado(im) ? '✅ Modelo salvo. A imagem se repete na frente e no verso.' : '✅ Modelo salvo para toda a equipe', pequena);
   } catch (e) { toast('❌ ' + (e.message || 'Use uma imagem JPG ou PNG'), true); } finally { URL.revokeObjectURL(url); }
 }
 
@@ -394,17 +505,26 @@ export function bindCanecas() {
   const $ = id => document.getElementById(id); if (!$('can-nome')) return;
   document.querySelectorAll('[data-can-mini]').forEach(cv => FUNDOS_PADRAO[+cv.dataset.canMini].desenhar(cv.getContext('2d'), cv.width, cv.height));
   document.querySelectorAll('[data-can-fundo]').forEach(b => b.onclick = () => { const i = +b.dataset.canFundo; if (i === st.fundo) return; st.fundo = i; aplicarAjuste(); render(); });
+  document.querySelectorAll('[data-can-nome-modelo]').forEach(b => b.onclick = () => renomear(+b.dataset.canNomeModelo));
+  if ($('can-novo')) $('can-novo').onchange = e => { const a = e.target.files[0]; if (!a) return; const n = (prompt('Nome do modelo novo:', a.name.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' ').slice(0, 30)) || '').trim().slice(0, 30); e.target.value = ''; if (n) trocarFundo(Math.max(FUNDOS_PADRAO.length - 1, ...modelos()) + 1, a, n); };
+  if ($('can-nova-fonte')) $('can-nova-fonte').onchange = e => { const a = e.target.files[0]; e.target.value = ''; if (a) anexarFonte(a); };
+  document.querySelectorAll('[data-can-fonte-x]').forEach(b => b.onclick = async () => { const f = _fontes.find(x => x._id === b.dataset.canFonteX); if (!f || !confirm('Excluir a fonte ' + f.nome + '? As artes e predefinições que usam essa fonte vão mudar.')) return; try { await DELETE('/canecas/fontes/' + f._id); _fontes = _fontes.filter(x => x !== f); for (const [, , fo] of TEXTOS) if (st[fo] === f.nome) st[fo] = FONTES[0]; render(); toast('Fonte excluída'); } catch (e) { toast('❌ ' + (e.message || 'Não consegui excluir'), true); } });
+  document.querySelectorAll('[data-can-aba]').forEach(b => b.onclick = () => { st.aba = b.dataset.canAba; st.busca = ''; carregarArtes(true); render(); });
+  $('can-numero').oninput = e => { st.numero = e.target.value; st.pedido = ''; };
+  $('can-salvar').onclick = () => comBotao('can-salvar', salvarNoPedido);
   document.querySelectorAll('[data-can-trocar]').forEach(x => x.onchange = () => x.files[0] && trocarFundo(+x.dataset.canTrocar, x.files[0]));
-  document.querySelectorAll('[data-can-voltar]').forEach(b => b.onclick = async () => { const x = _meus[+b.dataset.canVoltar]; if (!x || !confirm('Voltar ao fundo original? A imagem que está agora será apagada.')) return; try { await DELETE('/imagens-prontas/' + x._id); await carregarFundos(true); toast('Fundo original de volta'); } catch (e) { toast('❌ ' + (e.message || 'Não consegui voltar'), true); } });
-  const pedidos = () => document.querySelectorAll('[data-can-pedido]').forEach(b => b.onclick = () => { const p = pedidosComCaneca().find(x => x.k === b.dataset.canPedido); if (!p) return; st.pedido = p.k; st.nome = p.nome; st.frase = p.frase; st.inicial = null; render(); });
-  pedidos();
-  $('can-busca').oninput = e => { st.busca = e.target.value; $('can-lista').innerHTML = listaPedidos(); pedidos(); };
-  for (const [id, k] of [['can-nome', 'nome'], ['can-frase', 'frase'], ['can-cor', 'cor'], ['can-corn', 'corN'], ['can-inicial', 'inicial']]) $(id).oninput = e => { st[k] = e.target.value; if (k === 'nome' && st.inicial === null) $('can-inicial').value = inicial(); logo(); };
+  document.querySelectorAll('[data-can-voltar]').forEach(b => b.onclick = async () => { const x = _meus[+b.dataset.canVoltar]; if (!x || !confirm(FUNDOS_PADRAO[+b.dataset.canVoltar] ? 'Voltar ao modelo original? A imagem, o nome e a predefinição de agora serão apagados.' : 'Excluir o modelo ' + nomeFundo(+b.dataset.canVoltar) + '?')) return; try { await DELETE('/imagens-prontas/' + x._id); await carregarFundos(true); toast('Pronto'); } catch (e) { toast('❌ ' + (e.message || 'Não consegui voltar'), true); } });
+  ligarLista();
+  let _tb = null;
+  $('can-busca').oninput = e => { st.busca = e.target.value; if (st.aba === 'artes') { clearTimeout(_tb); _tb = setTimeout(() => carregarArtes(true), 350); } else pintarLista(); };
+  for (const [id, k] of [['can-nome', 'nome'], ['can-frase', 'frase'], ['can-inicial', 'inicial']]) $(id).oninput = e => { st[k] = e.target.value; if (k === 'nome' && st.inicial === null) $('can-inicial').value = inicial(); logo(); };
   document.querySelectorAll('[data-can-tam]').forEach(x => x.oninput = () => { st.lug[x.dataset.canTam].t = +x.value; atualizar(); });
-  for (const [id, k] of [['can-fonte', 'fonte'], ['can-fonten', 'fonteN']]) $(id).onchange = e => { st[k] = e.target.value; e.target.style.fontFamily = `'${st[k]}'`; atualizar(); };
+  document.querySelectorAll('[data-can-cor]').forEach(x => x.oninput = () => { st[x.dataset.canCor] = x.value; logo(); });
+  document.querySelectorAll('[data-can-fonte]').forEach(x => x.onchange = () => { st[x.dataset.canFonte] = x.value; x.style.fontFamily = `'${x.value}'`; atualizar(); });
+  for (const f of _fontes) carregarFonteDaLoja(f.nome);
   ligarArrasto($('can-plana'));
   $('can-centro').onclick = () => { st.lug = lugaresPadrao(); render(); };
-  if ($('can-guardar')) $('can-guardar').onclick = guardarAjuste;
+  if ($('can-guardar')) $('can-guardar').onclick = salvarPredefinicao;
   garantirFontes();
   const medida = () => { med.larg = num($('can-larg').value, 5, 28, MED_PADRAO.larg); med.alt = num($('can-alt').value, 4, 19, MED_PADRAO.alt); guardarMedidas(); render(); };
   $('can-larg').onchange = medida; $('can-alt').onchange = medida;
@@ -413,6 +533,6 @@ export function bindCanecas() {
   $('can-duas').onchange = e => { med.copias = e.target.checked ? 2 : 1; guardarMedidas(); };
   $('can-imprimir').onclick = () => comBotao('can-imprimir', imprimir);
   $('can-baixar').onclick = () => comBotao('can-baixar', baixar);
-  $('can-limpar').onclick = () => { Object.assign(st, { nome: '', frase: '', inicial: null, pedido: '' }); aplicarAjuste(); render(); };
+  $('can-limpar').onclick = () => { Object.assign(st, { nome: '', frase: '', inicial: null, pedido: '', numero: '' }); aplicarAjuste(); render(); };
   atualizar();
 }

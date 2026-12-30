@@ -1,15 +1,30 @@
 // ── NOTAS FISCAIS (NFC-e / NF-e) ─────────────────────────────
-import { S } from '../state.js';
+import { S, soConsulta } from '../state.js';
 import { $c, $d, fmtOrderNum, esc } from '../utils/formatters.js';
 import { GET, POST, DELETE } from '../services/api.js';
 import { toast } from '../utils/helpers.js';
 import { can } from '../services/auth.js';
+import { canalDoPedido } from '../utils/canalVenda.js';
+
+// Canal da venda, nos nomes que a equipe usa (vem do servidor junto com a nota).
+const CANAL_NOTA = { cdle: '📱 WhatsApp', site: '🌐 Site', loja2: '🏪 Balcão', ifood: '🍔 iFood', giuliana: '💜 Giuliana', '-': 'Pedido excluído' };
+const _canalDe = (n) => CANAL_NOTA[n?.canal] ? n.canal : '-';
+const SITUACAO = {
+  autorizadas: { l: 'Autorizadas', st: ['Autorizada'], cor: '#15803D' },
+  pendentes:   { l: 'Pendentes', st: ['Processando', 'Pendente'], cor: '#B45309' },
+  rejeitadas:  { l: 'Rejeitadas', st: ['Rejeitada', 'Denegada'], cor: '#B91C1C' },
+  canceladas:  { l: 'Canceladas', st: ['Cancelada'], cor: '#475569' },
+};
+const _semAcento = (v) => String(v || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+const _url = (u) => /^https?:\/\//i.test(u || '') ? esc(u) : '';
 
 async function render() { const { render: r } = await import('../main.js'); r(); }
 
 // Carrega notas do backend e cacheia
-let _fetchedOnce = false;
+let _fetchedOnce = false, _carregandoNotas = false, _tentouEm = 0;
 export async function loadNotas(opts = {}) {
+  if (_carregandoNotas) return;
+  _carregandoNotas = true; _tentouEm = Date.now();
   try {
     const list = await GET('/notas-fiscais?limit=200');
     S._notasFiscais = Array.isArray(list) ? list : [];
@@ -20,14 +35,16 @@ export async function loadNotas(opts = {}) {
     }
   } catch (e) {
     console.warn('[notas] falha ao carregar:', e);
-  }
+  } finally { _carregandoNotas = false; }
 }
 
 // Consulta SEFAZ em sequência para todas as notas Processando/Pendente
-let _consultandoPendentes = false;
+// No máximo a cada 2 min: antes, cada desenho da tela consultava e redesenhava,
+// e uma nota parada em "Processando" repetia isso sem fim (30/dez/2026).
+let _consultandoPendentes = false, _consultouEm = 0;
 async function autoConsultarPendentes() {
-  if (_consultandoPendentes) return;
-  _consultandoPendentes = true;
+  if (_consultandoPendentes || soConsulta() || Date.now() - _consultouEm < 120000) return;
+  _consultandoPendentes = true; _consultouEm = Date.now();
   try {
     const pendentes = (S._notasFiscais || []).filter(n =>
       ['Processando','Pendente'].includes(n.status)
@@ -45,7 +62,7 @@ async function autoConsultarPendentes() {
           } else if (n.status !== novoSt && (novoSt === 'Rejeitada' || novoSt === 'Denegada')) {
             toast(`❌ Nota rejeitada: ${resp.nota.statusMensagem || ''}`, true);
           }
-          S._notasFiscais = S._notasFiscais.map(x => x._id === n._id ? resp.nota : x);
+          S._notasFiscais = S._notasFiscais.map(x => x._id === n._id ? { ...resp.nota, canal: x.canal } : x);
         }
       } catch (e) { /* silencioso */ }
     }
@@ -506,7 +523,7 @@ export async function emitirNotaFiscal(orderId, tipo = 'NFCe') {
       S._modal = '';
       // Atualiza lista em memória
       if (!Array.isArray(S._notasFiscais)) S._notasFiscais = [];
-      if (resp?.nota) S._notasFiscais.unshift(resp.nota);
+      if (resp?.nota) S._notasFiscais.unshift({ ...resp.nota, canal: canalDoPedido((S.orders || []).find(o => String(o._id) === String(resp.nota.orderId))) });
       render();
     } catch (e) {
       if (btn) { btn.disabled = false; btn.textContent = '✅ Emitir ' + tipo; }
@@ -536,6 +553,7 @@ export function verDetalhesNota(notaId) {
         <div>
           <div style="font-family:'Playfair Display',serif;font-size:18px;">${n.tipo === 'NFCe' ? 'NFC-e' : 'NF-e'} — ${n.numero || '—'}</div>
           <div style="font-size:11px;color:var(--muted);">Série ${n.serie || '001'} · ${n.ambiente === 'producao' ? '🔵 PRODUÇÃO' : '🟡 HOMOLOGAÇÃO'}</div>
+          <div style="font-size:12px;margin-top:3px;">${n.orderNumber ? 'Pedido #' + esc(String(n.orderNumber).replace(/^PED-?/i, '')) + ' · ' : ''}Venda: <b>${CANAL_NOTA[_canalDe(n)]}</b></div>
         </div>
         <span style="background:${st.bg};color:${st.cor};padding:4px 12px;border-radius:20px;font-size:12px;font-weight:700;">${st.ic} ${n.status}</span>
       </div>
@@ -664,7 +682,7 @@ export async function consultarStatusNota(notaId, opts = {}) {
     const resp = await POST('/notas-fiscais/' + notaId + '/consultar', {});
     const prev = (S._notasFiscais || []).find(n => n._id === notaId);
     if (Array.isArray(S._notasFiscais) && resp?.nota) {
-      S._notasFiscais = S._notasFiscais.map(n => n._id === notaId ? resp.nota : n);
+      S._notasFiscais = S._notasFiscais.map(n => n._id === notaId ? { ...resp.nota, canal: n.canal } : n);
     }
     const st = resp?.nota?.status || '—';
     // Só avisa se NÃO for silencioso, OU se o status MUDOU de Processando para algo terminal
@@ -704,7 +722,7 @@ export async function cancelarNotaFiscal(notaId) {
     const resp = await POST('/notas-fiscais/' + notaId + '/cancelar', { motivo });
     toast('🚫 Nota cancelada');
     if (Array.isArray(S._notasFiscais) && resp?.nota) {
-      S._notasFiscais = S._notasFiscais.map(n => n._id === notaId ? resp.nota : n);
+      S._notasFiscais = S._notasFiscais.map(n => n._id === notaId ? { ...resp.nota, canal: n.canal } : n);
     }
     render();
   } catch (e) {
@@ -722,7 +740,7 @@ export function renderNotasFiscais() {
   }
 
   if (!_fetchedOnce) {
-    loadNotas();
+    if (Date.now() - _tentouEm > 15000) loadNotas();
   } else {
     // Se já carregou, re-consulta pendentes em background (reentrada na tela)
     autoConsultarPendentes();
@@ -730,7 +748,7 @@ export function renderNotasFiscais() {
   const notas = S._notasFiscais || [];
 
   // ── FILTRO DE PERIODO (Dia / Semana / Mes / Datas custom) ──
-  const periodo = S._nfePeriodo || 'todos';
+  const periodo = S._nfePeriodo || 'mes';
   const d1 = S._nfeDate1 || '';
   const d2 = S._nfeDate2 || '';
   const _agora = new Date();
@@ -760,129 +778,80 @@ export function renderNotasFiscais() {
     return true;
   };
 
-  const filter = S._nfeFilter || 'all';
-  const filtered = notas.filter(n => {
-    if (!noPeriodo(n)) return false;
-    if (filter === 'all') return true;
-    if (filter === 'autorizadas') return n.status === 'Autorizada';
-    if (filter === 'pendentes') return ['Processando', 'Pendente'].includes(n.status);
-    if (filter === 'rejeitadas') return ['Rejeitada', 'Denegada'].includes(n.status);
-    if (filter === 'canceladas') return n.status === 'Cancelada';
-    if (filter === 'nfce') return n.tipo === 'NFCe';
-    if (filter === 'nfe') return n.tipo === 'NFe';
-    return true;
-  });
+  // Busca, situação, tipo e canal somam entre si (Marcia 30/dez/2026).
+  const filter = S._nfeFilter || 'all', fTipo = S._nfeTipo || '', fCanal = S._nfeCanal || '';
+  const q = _semAcento(S._nfeBusca || ''), qNum = q.replace(/\D/g, '');
+  const bate = (n) => !q || _semAcento([n.numero, n.orderNumber, n.destinatario?.nome, n.chave].join(' ')).includes(q)
+    || (qNum.length >= 4 && String(n.destinatario?.cpfCnpj || '').replace(/\D/g, '').includes(qNum));
+  const noPer = notas.filter(noPeriodo);
+  const base = noPer.filter(n => (!fTipo || n.tipo === fTipo) && (!fCanal || _canalDe(n) === fCanal) && bate(n));
+  const filtered = base.filter(n => filter === 'all' || SITUACAO[filter]?.st.includes(n.status));
+  const soma = (l) => l.reduce((s, n) => s + (Number(n.valorTotal) || 0), 0);
+  const aut = base.filter(n => n.status === 'Autorizada');
 
-  // KPIs sempre dentro do periodo (para batem com a lista exibida)
-  const notasPeriodo = notas.filter(noPeriodo);
-  const total = notasPeriodo.length;
-  const autorizadas = notasPeriodo.filter(n => n.status === 'Autorizada').length;
-  const pendentes = notasPeriodo.filter(n => ['Processando', 'Pendente'].includes(n.status)).length;
-  const canceladas = notasPeriodo.filter(n => n.status === 'Cancelada').length;
-  const valorAutorizado = notasPeriodo
-    .filter(n => n.status === 'Autorizada')
-    .reduce((s, n) => s + (n.valorTotal || 0), 0);
+  const chip = (on, attr, l) => `<button type="button" class="btn ${on ? 'btn-primary' : 'btn-ghost'} btn-sm" ${attr}>${l}</button>`;
+  const cartao = (k, l, itens, cor) => `<button type="button" class="nfe-sit" data-nfe-filter="${k}" aria-pressed="${filter === k}" style="border-color:${filter === k ? cor : '#E2E8F0'};${filter === k ? 'box-shadow:0 0 0 1px ' + cor + ';' : ''}">
+      <span style="font-size:11.5px;font-weight:700;color:${cor};">${l}</span><b style="font-size:21px;color:#1E293B;line-height:1.2;">${itens.length}</b><span style="font-size:11.5px;color:#64748B;">${$c(soma(itens))}</span></button>`;
+  const canais = Object.keys(CANAL_NOTA).map(k => ({ k, l: aut.filter(n => _canalDe(n) === k) })).filter(x => x.l.length || fCanal === x.k);
+  const temFiltro = filter !== 'all' || fTipo || fCanal || q;
 
-  const tabBtn = (k, l) => `<button type="button" class="btn ${filter === k ? 'btn-primary' : 'btn-ghost'} btn-sm" data-nfe-filter="${k}">${l}</button>`;
-  const perBtn = (k, l) => `<button type="button" class="btn ${periodo === k ? 'btn-primary' : 'btn-ghost'} btn-sm" data-nfe-periodo="${k}">${l}</button>`;
-
-  return `
-<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:16px;flex-wrap:wrap;gap:10px;">
-  <div>
-    <h2 style="font-family:'Playfair Display',serif;font-size:22px;color:var(--primary);margin:0;">🧾 Notas Fiscais</h2>
-    <p style="font-size:13px;color:var(--muted);margin:2px 0 0;">NFC-e (cupom) e NF-e (DANFE) emitidas</p>
-  </div>
-  <div style="display:flex;gap:6px;">
+  return `<style>
+    .nfe-sits{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:9px;margin-bottom:12px;}
+    .nfe-sit{display:flex;flex-direction:column;align-items:flex-start;gap:1px;background:#fff;border:1.5px solid #E2E8F0;border-radius:12px;padding:10px 13px;cursor:pointer;text-align:left;font-family:inherit;}
+    .nfe-linha{display:flex;flex-wrap:wrap;gap:7px;align-items:center;}
+    @media(max-width:760px){.nfe-sits{grid-template-columns:repeat(2,minmax(0,1fr));}}
+  </style>
+<div class="card" style="margin-bottom:12px;padding:12px 14px;">
+  <div class="nfe-linha" style="margin-bottom:10px;">
+    ${[['mes', 'Este mês'], ['mes_ant', 'Mês anterior'], ['semana', 'Semana'], ['dia', 'Hoje'], ['todos', 'Todas'], ['custom', '📅 Datas']].map(([k, l]) => chip(periodo === k, `data-nfe-periodo="${k}"`, l)).join('')}
+    ${periodo === 'custom' ? `<input type="date" class="fi" id="nfe-date1" aria-label="Data inicial" value="${esc(d1)}" style="width:auto;"/><span style="font-size:12px;color:#64748B;">até</span><input type="date" class="fi" id="nfe-date2" aria-label="Data final" value="${esc(d2)}" style="width:auto;"/>` : ''}
+    <span style="flex:1;"></span>
     <button type="button" class="btn btn-ghost btn-sm" id="btn-reload-nfe">🔄 Atualizar</button>
-    ${isAdmin() ? `<button type="button" class="btn btn-ghost btn-sm" id="btn-limpar-nfe" style="color:var(--red);border:1px solid var(--red);">🧹 Limpar testes</button>` : ''}
+    ${isAdmin() ? '<button type="button" class="btn btn-ghost btn-sm" id="btn-limpar-nfe" title="Remove da lista as notas que não foram autorizadas" style="color:var(--red);">🧹 Limpar não autorizadas</button>' : ''}
+  </div>
+  <div class="nfe-linha">
+    <input class="fi" id="nfe-busca" placeholder="Buscar nota, pedido, cliente, CPF/CNPJ ou chave..." value="${esc(S._nfeBusca || '')}" style="flex:1;min-width:220px;"/>
+    <select class="fi" id="nfe-canal" aria-label="Canal da venda" style="width:auto;"><option value="">Todos os canais</option>${Object.entries(CANAL_NOTA).map(([k, l]) => `<option value="${k}" ${fCanal === k ? 'selected' : ''}>${l}</option>`).join('')}</select>
+    <select class="fi" id="nfe-tipo" aria-label="Tipo da nota" style="width:auto;"><option value="">NFC-e e NF-e</option><option value="NFCe" ${fTipo === 'NFCe' ? 'selected' : ''}>NFC-e (cupom)</option><option value="NFe" ${fTipo === 'NFe' ? 'selected' : ''}>NF-e (DANFE)</option></select>
+    ${temFiltro ? '<button type="button" class="btn btn-ghost btn-sm" id="nfe-limpar-filtros">✕ Limpar filtros</button>' : ''}
   </div>
 </div>
 
-<!-- FILTROS DE PERIODO (Consulta Contador) -->
-<div class="card" style="margin-bottom:14px;padding:12px;background:linear-gradient(135deg,#FAE8E6,#FFF7F5);border:1px solid #FECDD3;">
-  <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
-    <div style="font-size:11px;font-weight:800;color:#9F1239;text-transform:uppercase;letter-spacing:.5px;">📅 Período:</div>
-    ${perBtn('todos',   'Todos')}
-    ${perBtn('dia',     'Hoje')}
-    ${perBtn('semana',  'Semana')}
-    ${perBtn('mes',     'Este Mês')}
-    ${perBtn('mes_ant', 'Mês Anterior')}
-    ${perBtn('custom',  '📅 Datas')}
-    ${periodo !== 'todos' ? `<span style="margin-left:8px;font-size:11px;color:#9F1239;font-weight:600;">${total} nota(s) no período</span>` : ''}
-  </div>
-  ${periodo === 'custom' ? `
-  <div style="display:flex;gap:10px;align-items:center;margin-top:10px;padding-top:10px;border-top:1px solid #FECDD3;">
-    <span style="font-size:11px;font-weight:700;color:#9F1239;">📅 Custom:</span>
-    <div class="fg" style="margin:0;"><label class="fl" style="font-size:10px;">Data início</label>
-      <input type="date" class="fi" id="nfe-date1" value="${d1}" style="width:auto;"/></div>
-    <div class="fg" style="margin:0;"><label class="fl" style="font-size:10px;">Data fim</label>
-      <input type="date" class="fi" id="nfe-date2" value="${d2}" style="width:auto;"/></div>
-  </div>` : ''}
+<div class="nfe-sits">
+  ${cartao('all', 'Todas', base, '#9F1239')}
+  ${Object.entries(SITUACAO).map(([k, s]) => cartao(k, s.l, base.filter(n => s.st.includes(n.status)), s.cor)).join('')}
 </div>
 
-<div class="g4" style="margin-bottom:14px;">
-  <div class="mc rose"><div class="mc-label">Total no período</div><div class="mc-val">${total}</div></div>
-  <div class="mc leaf"><div class="mc-label">Autorizadas</div><div class="mc-val">${autorizadas}</div></div>
-  <div class="mc gold"><div class="mc-label">Pendentes</div><div class="mc-val">${pendentes}</div></div>
-  <div class="mc purple"><div class="mc-label">Canceladas</div><div class="mc-val">${canceladas}</div></div>
-</div>
-
-<div style="background:#DCFCE7;border:1px solid #86EFAC;border-radius:8px;padding:10px 14px;margin-bottom:14px;display:flex;justify-content:space-between;align-items:center;">
-  <span style="font-size:12px;color:#15803D;font-weight:700;">💰 Valor Autorizado no período</span>
-  <span style="font-size:20px;font-weight:900;color:#15803D;">${$c(valorAutorizado)}</span>
-</div>
-
-<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px;">
-  ${tabBtn('all', 'Todas')}
-  ${tabBtn('autorizadas', '✅ Autorizadas')}
-  ${tabBtn('pendentes', '⏳ Pendentes')}
-  ${tabBtn('rejeitadas', '❌ Rejeitadas')}
-  ${tabBtn('canceladas', '🚫 Canceladas')}
-  <span style="width:1px;background:var(--border);margin:0 4px;"></span>
-  ${tabBtn('nfce', 'NFC-e')}
-  ${tabBtn('nfe', 'NF-e')}
-</div>
+${canais.length ? `<div class="nfe-linha" style="margin-bottom:12px;font-size:12px;"><span style="color:#64748B;font-weight:700;">Autorizadas por canal:</span>${canais.map(({ k, l }) => `<button type="button" data-nfe-canal="${k}" aria-pressed="${fCanal === k}" style="background:${fCanal === k ? '#FDF2F4' : '#fff'};border:1px solid ${fCanal === k ? '#9F1239' : '#E2E8F0'};border-radius:999px;padding:4px 11px;font-size:12px;cursor:pointer;color:#334155;font-family:inherit;">${CANAL_NOTA[k]} <b>${l.length}</b> · ${$c(soma(l))}</button>`).join('')}</div>` : ''}
 
 ${filtered.length === 0 ? `
 <div class="empty card">
   <div class="empty-icon">🧾</div>
-  <p>${total === 0 ? 'Nenhuma nota fiscal emitida ainda.' : 'Nenhuma nota neste filtro.'}</p>
-  ${total === 0 ? '<p style="font-size:12px;color:var(--muted);margin-top:8px;">Use o botão "📄 Emitir NFC-e" nos pedidos para começar.</p>' : ''}
+  <p>${!_fetchedOnce ? 'Carregando as notas…' : !notas.length ? 'Nenhuma nota fiscal emitida ainda.' : 'Nenhuma nota encontrada neste período ou filtro.'}</p>
 </div>` : `
-<div class="card">
+<div class="card" style="padding:6px 10px;">
   <div class="tw"><table>
-    <thead><tr>
-      <th>Data</th><th>Tipo</th><th>Número</th><th>Pedido</th><th>Destinatário</th><th>Valor</th><th>Status</th><th>Ações</th>
-    </tr></thead>
+    <thead><tr><th>Nota</th><th>Pedido</th><th>Canal</th><th>Destinatário</th><th style="text-align:right;">Valor</th><th>Situação</th><th></th></tr></thead>
     <tbody>
-    ${filtered.map(n => `<tr>
-      <td style="font-size:11px;color:var(--muted);white-space:nowrap;">${$d(n.emitidaEm || n.createdAt)}</td>
-      <td><span class="tag ${n.tipo === 'NFe' ? 't-purple' : 't-blue'}">${n.tipo === 'NFCe' ? 'NFC-e' : 'NF-e'}</span></td>
-      <td style="font-weight:700;">${n.numero || '—'}</td>
-      <td style="color:var(--rose);font-weight:700;">${n.orderNumber ? '#' + n.orderNumber : (n.orderId ? n.orderId.slice(-5) : '—')}</td>
-      <td>
-        <div style="font-size:12px;font-weight:600;">${n.destinatario?.nome || '—'}</div>
-        <div style="font-size:10px;color:var(--muted);">${n.destinatario?.cpfCnpj || 'Sem identificação'}</div>
+    ${filtered.map(n => { const aberta = ['Processando', 'Pendente', 'Rejeitada', 'Denegada'].includes(n.status), pdf = _url(n.danfeUrl || n.pdfUrl), xml = _url(n.xmlUrl); return `<tr>
+      <td style="white-space:nowrap;"><b>${esc(n.numero || '—')}</b> <span style="font-size:11px;color:#64748B;">${n.tipo === 'NFCe' ? 'NFC-e' : 'NF-e'}</span><div style="font-size:11.5px;color:#64748B;">${$d(n.emitidaEm || n.createdAt)}</div>${n.ambiente === 'homologacao' ? '<div style="font-size:10.5px;color:#92400E;font-weight:700;">Teste</div>' : ''}</td>
+      <td style="color:var(--rose);font-weight:700;white-space:nowrap;">${n.orderNumber ? '#' + esc(String(n.orderNumber).replace(/^PED-?/i, '')) : '—'}</td>
+      <td style="font-size:12px;white-space:nowrap;">${CANAL_NOTA[_canalDe(n)]}</td>
+      <td><div style="font-size:12.5px;font-weight:600;">${esc(n.destinatario?.nome || 'Sem identificação')}</div>${n.destinatario?.cpfCnpj ? `<div style="font-size:11px;color:#64748B;">${esc(n.destinatario.cpfCnpj)}</div>` : ''}</td>
+      <td style="font-weight:700;text-align:right;white-space:nowrap;">${$c(n.valorTotal || 0)}</td>
+      <td>${statusBadge(n.status)}${['Rejeitada', 'Denegada'].includes(n.status) && n.statusMensagem ? `<div style="font-size:11px;color:#B91C1C;max-width:230px;margin-top:3px;">${esc(String(n.statusMensagem).slice(0, 110))}</div>` : ''}</td>
+      <td><div style="display:flex;flex-wrap:wrap;gap:4px;justify-content:flex-end;width:148px;">
+        ${pdf ? `<a href="${pdf}" target="_blank" rel="noopener" class="btn btn-ghost btn-xs">PDF</a>` : ''}
+        ${xml ? `<a href="${xml}" target="_blank" rel="noopener" class="btn btn-ghost btn-xs">XML</a>` : ''}
+        ${aberta ? `<button type="button" class="btn btn-ghost btn-xs" data-nfe-consultar="${n._id}" title="Consultar na SEFAZ (recupera a nota se foi autorizada)">🔄 Consultar</button><button type="button" class="btn btn-ghost btn-xs" data-nfe-descartar="${n._id}" style="color:var(--red);" title="Descartar (permite emitir de novo)">🗑️</button>` : ''}
+        <button type="button" class="btn btn-ghost btn-xs" data-nfe-ver="${n._id}">Detalhes</button>
+        ${n.status === 'Autorizada' && isAdmin() ? `<button type="button" class="btn btn-ghost btn-xs" data-nfe-cancel="${n._id}" style="color:var(--red);" title="Cancelar oficialmente na SEFAZ">🚫</button>` : ''}</div>
       </td>
-      <td style="font-weight:700;">${$c(n.valorTotal || 0)}</td>
-      <td>${statusBadge(n.status)}</td>
-      <td style="white-space:nowrap;">
-        <button type="button" class="btn btn-ghost btn-xs" data-nfe-ver="${n._id}" title="Ver detalhes">👁️</button>
-        ${n.pdfUrl || n.danfeUrl ? `<a href="${n.danfeUrl || n.pdfUrl}" target="_blank" class="btn btn-ghost btn-xs" title="Imprimir / PDF">🖨️</a>` : ''}
-        ${n.xmlUrl ? `<a href="${n.xmlUrl}" target="_blank" class="btn btn-ghost btn-xs" title="Baixar XML">📥</a>` : ''}
-        ${['Processando','Pendente','Rejeitada','Denegada'].includes(n.status) ? `<button type="button" class="btn btn-ghost btn-xs" data-nfe-consultar="${n._id}" title="Consultar status na SEFAZ (recupera nota se foi autorizada)" style="color:var(--blue);">🔄</button>` : ''}
-        ${n.status === 'Autorizada' && isAdmin() ? `<button type="button" class="btn btn-ghost btn-xs" data-nfe-cancel="${n._id}" style="color:var(--red);" title="Cancelar oficialmente na SEFAZ">🚫</button>` : ''}
-        ${['Processando','Pendente','Rejeitada','Denegada'].includes(n.status) ? `<button type="button" class="btn btn-ghost btn-xs" data-nfe-descartar="${n._id}" style="color:var(--red);" title="Descartar (permite re-emitir)">🗑️</button>` : ''}
-      </td>
-    </tr>`).join('')}
+    </tr>`; }).join('')}
     </tbody>
   </table></div>
 </div>`}
-
-<div style="margin-top:14px;font-size:11px;color:var(--muted);text-align:center;line-height:1.6;">
-  💡 Para emitir uma nota, vá na tela <strong>Pedidos</strong> e clique no botão 📄 em cada pedido.<br>
-  Ambiente e gateway são definidos em <a href="/configuracoes" style="color:var(--rose);">Configurações → Configuração Fiscal</a>.
-</div>`;
+${soConsulta() ? '' : '<div style="margin-top:12px;font-size:11.5px;color:#64748B;text-align:center;">Para emitir uma nota, abra <strong>Pedidos</strong> e clique em 📄 no pedido.</div>'}`;
 }
 
 // ── BIND events da página ─────────────────────────────────────
@@ -909,6 +878,16 @@ export function bindNotasFiscaisEvents() {
       render();
     });
   });
+  // Busca sem perder o cursor.
+  let _tb = null;
+  document.getElementById('nfe-busca')?.addEventListener('input', e => {
+    S._nfeBusca = e.target.value; clearTimeout(_tb);
+    _tb = setTimeout(async () => { await render(); const i = document.getElementById('nfe-busca'); if (i) { i.focus(); i.setSelectionRange(i.value.length, i.value.length); } }, 250);
+  });
+  document.getElementById('nfe-canal')?.addEventListener('change', e => { S._nfeCanal = e.target.value; render(); });
+  document.getElementById('nfe-tipo')?.addEventListener('change', e => { S._nfeTipo = e.target.value; render(); });
+  document.querySelectorAll('[data-nfe-canal]').forEach(b => b.addEventListener('click', () => { S._nfeCanal = S._nfeCanal === b.dataset.nfeCanal ? '' : b.dataset.nfeCanal; render(); }));
+  document.getElementById('nfe-limpar-filtros')?.addEventListener('click', () => { S._nfeBusca = S._nfeCanal = S._nfeTipo = ''; S._nfeFilter = 'all'; render(); });
   document.getElementById('btn-reload-nfe')?.addEventListener('click', async () => {
     toast('🔄 Atualizando... (consultando SEFAZ)');
     _fetchedOnce = false;
