@@ -93,8 +93,8 @@ const _seloPago = (e) => {
 //   Jessica e Ana Paula: 2h fixas em toda quarta trabalhada.
 //   (Michele e Natasha tinham a quarta como folga até 19/dez — saíram da regra.)
 const _EXTRA_QUARTA = [
-  { id: '69de926b76458b65d2f60204', nome: 'Jessica', fixo: 2, exceto: ['2026-12-23'] }, // 23/12: Marcia pediu pra não pagar
-  { id: '69e988fb787b522b10cf95ab', nome: 'Ana Paula', fixo: 2 },
+  { id: '69de926b76458b65d2f60204', nome: 'Jessica', fixo: 2, exceto: ['2026-12-23', '2026-12-30'] }, // 23/12 e 30/12: Marcia pediu pra não pagar
+  { id: '69e988fb787b522b10cf95ab', nome: 'Ana Paula', fixo: 2, exceto: ['2026-12-30'] }, // 30/12: folga da Ana Maria comprada, não ficou até tarde
   // Michele e Natasha saíram daqui em 19/dez: a folga delas agora é segunda, não quarta.
 ];
 function extrasAutomaticas(ini, fimS) {
