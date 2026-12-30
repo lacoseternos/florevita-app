@@ -47,7 +47,7 @@ function linhas(mes, doc) {
     return { id, nome: doc.pessoas[id].nome, ativa: !!c && c.active !== false, codigo: dados.codigo || '', adm: dados.dataAdmissao || '', sal, r, extras, hExtras: extras.reduce((t, e) => t + (Number(e.horas) || 0), 0), hAbertas: extras.filter(e => !extraPaga(e)).reduce((t, e) => t + (Number(e.horas) || 0), 0), folgas, vFolgas: folgas.reduce((t, e) => t + (Number(e.valor) || 0), 0),
       feriados, com: com.lista ? (cm ? cm.total / 100 : 0) : null, desc: sal ? r2(sal / 30 * r.faltas.length) : null, vales, b: beneficios(doc, id), revisar, falta: [!sal && 'salário', !dados.dataAdmissao && 'admissão', !dados.cpf && 'CPF'].filter(Boolean) };
   });
-  const fora = [...new Map((doc.pontos || []).filter(p => !doc.pessoas[so(p.userId)]).map(p => [so(p.userId), p.userName])).entries()].filter(([id]) => { const c = colabs.find(x => [x._id, x.id, x.backendId].map(so).includes(id)); return !/entregador/i.test(c?.cargo || ''); }).map(x => x[1]);
+  const fora = [...new Map((doc.pontos || []).filter(p => !doc.pessoas[so(p.userId)]).map(p => [so(p.userId), p.userName])).entries()].filter(([id]) => { const c = colabs.find(x => [x._id, x.id, x.backendId].map(so).includes(id)); return c && c.active !== false && !/entregador/i.test(c.cargo || ''); }).map(x => x[1]);
   return { l, fora };
 }
 
