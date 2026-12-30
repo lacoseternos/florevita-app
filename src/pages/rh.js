@@ -13,6 +13,9 @@ import { renderRHFolha, bindRHFolhaEvents } from './rh-folha.js';
 // Marcia (02/jun/2026): fonte unica de verdade pros calculos por colab.
 import { calcColabStats, makeInPeriod, isMineForColab, PG_APROV } from '../utils/colabStats.js';
 // Fonte unica do calculo de HORAS (desconta almoco + intervalo da tarde).
+import { renderEscala, bindEscala } from './escala.js';
+import { renderFechamento, bindFechamento } from './rh-fechamento.js';
+import { carregarEscala, escalaDoMes, faltasParaConfirmar, mesAtual, resumoEscala, somaMes } from '../utils/escala.js';
 import { minutosTrabalhados, fmtHorasPonto } from '../utils/ponto.js';
 import { escalaDe, entradaHabitual, entradaPrevista, problemasDoDia, JORNADA_DIA_MIN } from '../utils/pontoRevisao.js';
 
@@ -100,7 +103,7 @@ function extrasAutomaticas(ini, fimS) {
   const colabs = getColabs();
   const out = [];
   for (const q of _EXTRA_QUARTA) {
-    const c = colabs.find(x => [x._id, x.id, x.backendId].map(String).includes(q.id)) || { _id: q.id, name: q.nome };
+    const so = (v) => String(v || '').replace(/^cb_api_/, ''), c = colabs.find(x => [x._id, x.id, x.backendId].map(so).includes(so(q.id))) || { _id: q.id, name: q.nome };
     const dias = pontosColabPeriodo(c, pontos, new Date(ini + 'T00:00:00'), new Date(fimS + 'T23:59:59'));
     for (const g of dias) {
       if (new Date(g.data + 'T12:00:00').getDay() !== 3 || !g.entrada || q.exceto?.includes(g.data)) continue;
@@ -264,7 +267,7 @@ function calcHorasStr(g) {
 // recalculado no navegador. Valores em centavos.
 const _comCache = new Map(); // 'from|to' → { at, carregando, lista, erro }
 const _ymd = (d) => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
-function comissoesDoPeriodo(from, to) {
+export function comissoesDoPeriodo(from, to) {
   const k = from + '|' + to;
   const c = _comCache.get(k);
   if (c && (c.carregando || Date.now() - c.at < 60_000)) return c;
@@ -281,41 +284,35 @@ function comissoesDoPeriodo(from, to) {
 //                          RENDER
 // ─────────────────────────────────────────────────────────────
 export function renderRH() {
-  const sub = S._rhSub || 'pontos';
-  const subBtn = (k, label) => `<button type="button" class="tab ${sub===k?'active':''}" data-rh-sub="${k}" style="font-size:12px;">${label}</button>`;
+  const sub = S._rhSub || 'fechamento';
 
   // Dispara cargas em background — re-renderiza quando chega
   if (_pontosCache === null) loadPontos().then(() => import('../main.js').then(m => m.render()).catch(()=>{}));
   if (_ordersCache === null) loadOrders().then(() => import('../main.js').then(m => m.render()).catch(()=>{}));
   if (!Array.isArray(S._rhExtras)) loadExtras();
 
+  // A escala salva entra na conferência dos pontos (mês atual e anterior).
+  for (const m of [mesAtual(), somaMes(mesAtual(), -1)]) if (!escalaDoMes(m) && !_pediuEscala.has(m)) { _pediuEscala.add(m); carregarEscala(m).then(() => import('../main.js').then(x => x.render())).catch(() => {}); }
+  const g = GRUPOS_RH.find(x => x.subs.some(s => s[0] === sub)) || GRUPOS_RH[0];
+  const nFaltas = faltasParaConfirmar(escalaDoMes(mesAtual())).length;
   return `
-<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;">
-  <div>
-    <div style="font-family:'Playfair Display',serif;font-size:22px;color:#9F1239;">🧑‍💼 RH — Recursos Humanos</div>
-    <div style="font-size:12px;color:var(--muted);">Pontos eletrônicos · Comissões · Filtros por período e colab</div>
-  </div>
+<div class="tabs" style="margin-bottom:12px;gap:5px;">
+  ${GRUPOS_RH.map(x => `<button type="button" class="tab ${x === g ? 'active' : ''}" data-rh-sub="${x.subs[0][0]}" style="font-size:12.5px;">${x.l}${x.subs[0][0] === 'escala' && nFaltas ? ` (${nFaltas})` : ''}</button>`).join('')}
 </div>
-
-${renderRHFiltros()}
-
-<div class="tabs" style="margin-bottom:14px;gap:5px;">
-  ${subBtn('pontos',    '🕐 Pontos Eletrônicos')}
-  ${subBtn('horas',     '⏱️ Relatório de Horas')}
-  ${subBtn('extras',    '⏰ Horas Extras')}
-  ${subBtn('feriados',  '🎉 Trabalho em Feriados')}
-  ${subBtn('comissoes', '💰 Comissões')}
-  ${subBtn('folha',     '🧾 Folha de Pagamento')}
-</div>
-
-${sub === 'pontos'    ? renderRHPontos()    : ''}
-${sub === 'horas'     ? renderRHHoras()     : ''}
-${sub === 'extras'    ? renderRHExtras()    : ''}
-${sub === 'feriados'  ? renderRHFeriados()  : ''}
-${sub === 'comissoes' ? renderRHComissoes() : ''}
-${sub === 'folha'     ? renderRHFolha()     : ''}
+${g.subs.length > 1 ? `<div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px;">${g.subs.map(([k, l]) => `<button type="button" class="btn ${k === sub ? 'btn-primary' : 'btn-ghost'} btn-sm" data-rh-sub="${k}">${l}</button>`).join('')}</div>` : ''}
+${['pontos', 'horas', 'extras', 'comissoes'].includes(sub) ? renderRHFiltros() : ''}
+${sub === 'fechamento' ? renderFechamento() : sub === 'escala' ? renderEscala() : sub === 'horas' ? renderRHHoras() : sub === 'extras' ? renderRHExtras() : sub === 'feriados' ? renderRHFeriados() : sub === 'comissoes' ? renderRHComissoes() : sub === 'folha' ? renderRHFolha() : renderRHPontos()}
 `;
 }
+// Cinco assuntos em vez de seis abas soltas (Marcia 30/dez/2026).
+const _pediuEscala = new Set();
+const GRUPOS_RH = [
+  { l: '📋 Fechamento do mês', subs: [['fechamento']] },
+  { l: '🕐 Pontos e horas', subs: [['pontos', 'Dia a dia'], ['horas', 'Resumo de horas'], ['feriados', 'Trabalho em feriados']] },
+  { l: '📅 Escala e faltas', subs: [['escala']] },
+  { l: '💰 Extras e comissões', subs: [['extras', 'Horas extras e folgas compradas'], ['comissoes', 'Comissões']] },
+  { l: '🧾 Folha e cadastros', subs: [['folha']] },
+];
 
 // ─── FILTROS GLOBAIS ─────────────────────────────────────────
 function renderRHFiltros() {
@@ -495,7 +492,7 @@ function renderRHPontos() {
 // Lista de feriados nacionais (fixos) + alguns regionais de Manaus.
 // Pascoa/Carnaval/Corpus Christi sao MOVEIS — calculados via algoritmo
 // de Gauss para qualquer ano.
-function _feriadosDoAno(ano) {
+export function feriadosDoAno(ano) {
   // Pascoa pelo algoritmo de Gauss (Catholic Easter)
   const a = ano % 19;
   const b = Math.floor(ano / 100);
@@ -543,7 +540,7 @@ function _feriadosDoAno(ano) {
 function renderRHFeriados() {
   const ano = Number(S._rhFeriadoAno) || new Date().getFullYear();
   const colabFiltro = S._rhFeriadoColab || '';
-  const feriados = _feriadosDoAno(ano);
+  const feriados = feriadosDoAno(ano);
 
   const pontos = _pontosCache || [];
   if (!pontos.length) {
@@ -735,6 +732,9 @@ function renderRHHoras() {
   const limH = _ymI === _ymF ? limiteMensalH(_ymI) : null;
   const _ini = _ymd(inicio), _fim = _ymd(fim);
   const _todas = todasExtras(_ini, _fim);
+  // Faltas da escala no período (confirmadas · a confirmar).
+  const _escs = [...new Set([_ymI, _ymF])].filter(m => m >= '2026-12' && m < '2099'); for (const m of _escs) if (!escalaDoMes(m) && !_pediuEscala.has(m)) { _pediuEscala.add(m); carregarEscala(m).then(() => import('../main.js').then(x => x.render())).catch(() => {}); }
+  const faltasDe = (c) => { const id = _colabKey(c).replace(/^cb_api_/, ''), r = { f: 0, j: 0, c: 0 }; for (const m of _escs) { const d = escalaDoMes(m); if (!d?.pessoas[id]) continue; const x = resumoEscala(d, id), no = (l) => l.filter(y => y.data >= _ini && y.data <= _fim).length; r.f += no(x.faltas); r.j += no(x.justificadas); r.c += no(x.confirmar); } return r; };
   const extrasDe = (c) => _todas.filter(e => e.colabKey === _colabKey(c)).reduce((t, e) => t + (Number(e.horas) || 0), 0);
 
   return `
@@ -755,7 +755,7 @@ function renderRHHoras() {
     </div>
     <div style="text-align:center;">
       <div style="font-size:11px;color:#1E40AF;text-transform:uppercase;font-weight:700;">Período</div>
-      <div style="font-size:14px;font-weight:700;color:#1E40AF;">${fmtData(inicio.toISOString())}<br/>→ ${fmtData(fim.toISOString())}</div>
+      <div style="font-size:14px;font-weight:700;color:#1E40AF;">${fmtData(_ini)}<br/>→ ${fmtData(_fim)}</div>
     </div>
   </div>
 </div>
@@ -767,7 +767,7 @@ function renderRHHoras() {
     <table style="width:100%;font-size:12px;border-collapse:collapse;">
       <thead><tr style="background:#FAFAFA;border-bottom:2px solid var(--border);">
         <th style="padding:10px;text-align:left;font-size:10px;color:#94A3B8;text-transform:uppercase;">Colaborador</th>
-        <th style="padding:10px;text-align:right;font-size:10px;color:#94A3B8;text-transform:uppercase;">Cargo</th>
+        <th style="padding:10px;text-align:right;font-size:10px;color:#94A3B8;text-transform:uppercase;">Faltas</th>
         <th style="padding:10px;text-align:right;font-size:10px;color:#94A3B8;text-transform:uppercase;">Dias Completos</th>
         <th style="padding:10px;text-align:right;font-size:10px;color:#94A3B8;text-transform:uppercase;">Dias Incompletos</th>
         <th style="padding:10px;text-align:right;font-size:10px;color:#15803D;text-transform:uppercase;">Total Horas</th>
@@ -779,8 +779,8 @@ function renderRHHoras() {
         ${dadosCol.map(d => {
           const media = d.diasCompletos > 0 ? Math.round(d.totalMin / d.diasCompletos) : 0;
           return `<tr style="border-bottom:1px solid #F1F5F9;">
-            <td style="padding:10px;font-weight:700;">${escHtml(d.colab.name||'')}</td>
-            <td style="padding:10px;text-align:right;font-size:11px;color:var(--muted);">${escHtml(d.colab.cargo||'')}</td>
+            <td style="padding:10px;font-weight:700;">${escHtml(d.colab.name||'')}<div style="font-size:11px;font-weight:400;color:var(--muted);">${escHtml(d.colab.cargo||'')}</div></td>
+            <td style="padding:10px;text-align:right;font-size:12px;">${(x => [x.f ? `<b style="color:#B91C1C;">${x.f} sem justificativa</b>` : '', x.j ? `<span style="color:#0369A1;">${x.j} justificada(s)</span>` : '', x.c ? `<button type="button" class="btn btn-ghost btn-xs" data-rh-faltas>${x.c} a confirmar</button>` : ''].filter(Boolean).join('<br>') || '–')(faltasDe(d.colab))}</td>
             <td style="padding:10px;text-align:right;color:#15803D;font-weight:700;">${d.diasCompletos}</td>
             <td style="padding:10px;text-align:right;color:${d.diasIncompletos>0?'#DC2626':'var(--muted)'};font-weight:600;">${d.diasIncompletos}</td>
             <td style="padding:10px;text-align:right;color:#15803D;font-weight:900;font-size:14px;">${fmtH(d.totalMin)}</td>
@@ -1115,6 +1115,9 @@ export function bindRHEvents() {
     try { await salvarExtras(l => l.filter(e => e.id !== b.dataset.rhxDel)); toast('Registro apagado'); render(); }
     catch (e) { toast('Não apagou: ' + (e.message || e), true); }
   }));
+
+  document.querySelectorAll('[data-rh-faltas]').forEach(b => b.onclick = () => { S._rhSub = 'escala'; S._esc.aba = 'fal'; import('../main.js').then(m => m.render()); });
+  try { if (S._rhSub === 'escala') bindEscala(); if (!S._rhSub || S._rhSub === 'fechamento') bindFechamento(); } catch (e) { console.error('bind escala', e); }
 
   // Sub-modulo Folha de Pagamento (binds proprios)
   if (S._rhSub === 'folha') {

@@ -37,7 +37,7 @@ const PAGE_SLUGS = {
   colaboradores:'colaboradores', impressao:'impressao', backup:'backup',
   config:'configuracoes', ecommerce:'ecommerce', orcamento:'orcamentos',
   entregador:'entregador', notasFiscais:'notas-fiscais',
-  cartoes:'cartoes', polaroids:'polaroids', canecas:'canecas', recibos:'recibos', acompanhamento:'acompanhamento',
+  cartoes:'cartoes', polaroids:'polaroids', canecas:'canecas', escala:'escala', recibos:'recibos', acompanhamento:'acompanhamento',
 };
 // SLUG_TO_PAGE: aceita tanto /vendas (novo) quanto /pdv (legado) para compat
 const SLUG_TO_PAGE = Object.fromEntries(Object.entries(PAGE_SLUGS).map(([k,v])=>[v,k]));
@@ -55,7 +55,7 @@ const PAGE_TO_MOD = {
   colaboradores:'users', impressao:'impressao', backup:'backup',
   config:'config', ecommerce:'ecommerce', orcamento:'pdv', // orçamento fica no PDV (Marcia 21/dez)
   entregador:'delivery', notasFiscais:'notasFiscais',
-  rh:'rh', metas:'reports', meuPainel:'_alwaysOn',
+  rh:'rh', metas:'reports', meuPainel:'_alwaysOn', escala:'_alwaysOn',
   alertas:'alertas', auditLogs:'auditLogs', agenteTI:'agenteTI',
 };
 

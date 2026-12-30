@@ -28,11 +28,21 @@ const _ESCALA_ENTRADA = {
   '69ddd06874868a2965b4c555': { base: '10:00', 6: '08:00', folgas: [0, 1] },          // Michele
   '69eb2a929dc221e5330014bc': { base: '10:00', 6: '08:00', folgas: [0, 3] },          // Ana Maria
 };
+// Escala salva no sistema (módulo Escala): vale mais que a tabela acima.
+const _salva = {};
+export function usarEscala(doc) {
+  for (const [id, p] of Object.entries(doc?.pessoas || {})) {
+    const m = _salva[id] = _salva[id] || {};
+    for (const k of Object.keys(m)) if (k.startsWith(doc.mes)) delete m[k];
+    for (const [d, v] of Object.entries(p.dias || {})) m[doc.mes + '-' + d] = doc.fechados?.[d]?.tipo === 'curto' && v !== 'F' ? doc.fechados[d].entrada : v;
+  }
+}
 export function escalaDe(colab) {
   const ids = [colab?._id, colab?.id, colab?.backendId].filter(Boolean).map(String);
   const e = ids.map(i => _ESCALA_ENTRADA[i]).find(Boolean);
-  if (!e) return null;
-  const out = {};
+  const salva = ids.map(i => _salva[i.replace(/^cb_api_/, '')]).find(Boolean);
+  if (!e) return salva ? { folgas: [], datas: {}, salva } : null;
+  const out = { salva };
   for (let w = 0; w < 7; w++) out[w] = _mm(e[w] || e.base);
   out.folgas = e.folgas || [0];
   out.datas = Object.fromEntries(Object.entries(e.datas || {}).map(([d, h]) => [d, _mm(h)]));
@@ -43,9 +53,11 @@ export function escalaDe(colab) {
 export function entradaPrevista(userId, data) {
   const e = escalaDe({ _id: userId });
   if (!e) return null;
+  const sv = e.salva?.[data];
+  if (sv) return /^\d/.test(sv) ? sv : null;
   if (e.datas[data] != null) return _hhmm(e.datas[data]);
   const w = new Date(data + 'T12:00:00').getDay();
-  return e.folgas.includes(w) ? null : _hhmm(e[w]);
+  return e.folgas.includes(w) || e[w] == null ? null : _hhmm(e[w]);
 }
 export function entradaHabitual(diasTodos) {
   const porDow = {}, geral = {};
@@ -110,9 +122,10 @@ export function problemasDoDia(g, habitual, opt = {}) {
   }
   // Entrada: no turno dela, ou no horário de outro turno (troca combinada), está certo.
   const dow = new Date(g.data + 'T12:00:00').getDay();
-  const hab = habitual ? (habitual.datas?.[g.data] ?? habitual[dow]) : null;
+  const sv = habitual?.salva?.[g.data];
+  const hab = /^\d/.test(sv || '') ? _mm(sv) : habitual ? (habitual.datas?.[g.data] ?? habitual[dow]) : null;
   if (c != null && !opt.folgaComprada && !curto) {
-    if (habitual?.folgas?.includes(dow)) add('trabalhou no dia de folga: folga comprada ou troca?');
+    if (sv ? sv === 'F' : habitual?.folgas?.includes(dow)) add('trabalhou no dia de folga: folga comprada ou troca?');
     else if (hab != null && c - hab > 10) {
       const turno = _TURNOS.find(t => t > hab && c >= t - 20 && c <= t + 10);
       if (turno) obs.push(`turno das ${_hhmm(turno)}`);
