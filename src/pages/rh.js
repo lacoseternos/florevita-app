@@ -14,6 +14,7 @@ import { renderRHFolha, bindRHFolhaEvents } from './rh-folha.js';
 import { calcColabStats, makeInPeriod, isMineForColab, PG_APROV } from '../utils/colabStats.js';
 // Fonte unica do calculo de HORAS (desconta almoco + intervalo da tarde).
 import { minutosTrabalhados, fmtHorasPonto } from '../utils/ponto.js';
+import { escalaDe, entradaHabitual, entradaPrevista, problemasDoDia, JORNADA_DIA_MIN } from '../utils/pontoRevisao.js';
 
 // ── CACHE ────────────────────────────────────────────────────
 let _pontosCache = null;
@@ -143,97 +144,10 @@ export function folgasCompradas(ini, fimS) {
 // Jornada mensal antes de virar hora extra: 200h até nov/2026, 210h a partir de dez/2026.
 export const limiteMensalH = (ym) => (String(ym) >= '2026-12' ? 210 : 200);
 
-// ── PONTO FORA DO NORMAL (Marcia 02/dez/2026) ────────────────
-// Marca o dia pra revisão: batida faltando, fora de ordem, almoço/intervalo
-// fora do padrão, jornada estranha e ATRASO (entrada > horário habitual dela
-// naquele dia da semana + 10 min — o habitual vem do próprio histórico).
-const _mm = (h) => { if (!h) return null; const [a, b] = String(h).split(':').map(Number); return (a || 0) * 60 + (b || 0); };
-const _hhmm = (m) => String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
-// 🗓️ ESCALA 5x2 (Marcia 19/dez/2026) — jornada de 8h24 por dia.
-//   06:00–15:20 Alcimar · 07:00–16:20 Thayssa e Sarah · 08:00–17:20 Ana Paula e Igor
-//   09:00–18:20 Fátima (Novo Aleixo) · 10:00–19:20 Natasha, Jessica, Michele e Ana Maria
-//   Sábado: quem trabalha entra às 08:00 (como vinha no ponto).
-//   Folgas (0=dom … 6=sáb): todas no domingo; Natasha e Michele segunda; Thayssa e
-//   Ana Maria quarta; Fátima sexta; as demais sábado (como vinha no ponto).
-//   datas: troca de turno combinada (ex.: Jessica no Novo Aleixo de 21 a 24/12, às 9h).
-export const JORNADA_DIA_MIN = 504; // 8h24
-const _ESCALA_ENTRADA = {
-  '69f7cc4a8a469cf3d3ba6e53': { base: '06:00', folgas: [0, 6] },                      // Alcimar (Dona Mara)
-  '69e0919814df7512e64e6dd2': { base: '07:00', 6: '08:00', folgas: [0, 3] },          // Thayssa
-  '6ae21324d054306771c8f2e4': { base: '07:00', folgas: [0, 6] },                      // Sarah (Cristina)
-  '69e988fb787b522b10cf95ab': { base: '08:00', folgas: [0, 6] },                      // Ana Paula
-  '6afd9facb77154aad77c8edd': { base: '08:00', folgas: [0, 6] },                      // Igor
-  '69de79ef76458b65d2f5bff7': { base: '09:00', 6: '08:00', folgas: [0, 5] },          // Fátima
-  '69de768276458b65d2f5ba5d': { base: '10:00', 6: '08:00', folgas: [0, 1] },          // Natasha
-  '69de926b76458b65d2f60204': { base: '10:00', folgas: [0, 6],                        // Jessica
-    datas: { '2026-12-21': '09:00', '2026-12-22': '09:00', '2026-12-23': '09:00', '2026-12-24': '09:00' } },
-  '69ddd06874868a2965b4c555': { base: '10:00', 6: '08:00', folgas: [0, 1] },          // Michele
-  '69eb2a929dc221e5330014bc': { base: '10:00', 6: '08:00', folgas: [0, 3] },          // Ana Maria
-};
-function _escalaDe(colab) {
-  const ids = [colab?._id, colab?.id, colab?.backendId].filter(Boolean).map(String);
-  const e = ids.map(i => _ESCALA_ENTRADA[i]).find(Boolean);
-  if (!e) return null;
-  const out = {};
-  for (let w = 0; w < 7; w++) out[w] = _mm(e[w] || e.base);
-  out.folgas = e.folgas || [0];
-  out.datas = Object.fromEntries(Object.entries(e.datas || {}).map(([d, h]) => [d, _mm(h)]));
-  return out;
-}
-// Entrada prevista na escala ('HH:MM') ou null (folga / sem escala). Usada na
-// conferência do ponto com a colaboradora.
-export function entradaPrevista(userId, data) {
-  const e = _escalaDe({ _id: userId });
-  if (!e) return null;
-  if (e.datas[data] != null) return _hhmm(e.datas[data]);
-  const w = new Date(data + 'T12:00:00').getDay();
-  return e.folgas.includes(w) ? null : _hhmm(e[w]);
-}
-function _entradaHabitual(diasTodos) {
-  const porDow = {}, geral = {};
-  for (const g of diasTodos) {
-    const e = _mm(g.entrada); if (e == null) continue;
-    const k = Math.round(e / 15) * 15, w = new Date(g.data + 'T12:00:00').getDay();
-    (porDow[w] = porDow[w] || {})[k] = (porDow[w][k] || 0) + 1;
-    geral[k] = (geral[k] || 0) + 1;
-  }
-  const moda = (o) => { const e = Object.entries(o || {}).sort((a, b) => b[1] - a[1]); return e.length && e[0][1] >= 2 ? Number(e[0][0]) : null; };
-  const out = {}; const g = moda(geral);
-  for (let w = 0; w < 7; w++) out[w] = moda(porDow[w]) ?? g;
-  return out;
-}
-export function problemasDoDia(g, habitual) {
-  const msgs = [], campos = new Set();
-  const c = _mm(g.entrada), sa = _mm(g.saidaAlmoco), va = _mm(g.voltaAlmoco), si = _mm(g.saidaIntervalo), vi = _mm(g.voltaIntervalo), s = _mm(g.saida);
-  if (c == null) { msgs.push('sem entrada'); campos.add('entrada'); }
-  if (s == null) { msgs.push('sem saída'); campos.add('saida'); }
-  if (sa != null && va == null) { msgs.push('saiu pro almoço e não voltou'); campos.add('voltaAlmoco'); }
-  if (sa == null && va != null) { msgs.push('volta do almoço sem saída'); campos.add('saidaAlmoco'); }
-  if (si != null && vi == null) { msgs.push('saiu pro intervalo e não voltou'); campos.add('voltaIntervalo'); }
-  const seq = [['entrada', c], ['saidaAlmoco', sa], ['voltaAlmoco', va], ['saidaIntervalo', si], ['voltaIntervalo', vi], ['saida', s]].filter(x => x[1] != null);
-  for (let i = 1; i < seq.length; i++) if (seq[i][1] < seq[i - 1][1]) { msgs.push('horário fora de ordem'); campos.add(seq[i][0]); }
-  if (sa != null && va != null) { const a = va - sa; if (a < 58) { msgs.push(`almoço curto (${a} min)`); campos.add('voltaAlmoco'); } if (a > 65) { msgs.push(`almoço longo (${Math.floor(a / 60)}h${String(a % 60).padStart(2, '0')})`); campos.add('voltaAlmoco'); } }
-  // Só p/ CONFERIR (não muda horas) — Marcia 02/dez: almoço de 1h e intervalo de 15 min;
-  // marca almoço < 58 ou > 65 min e intervalo < 14 ou > 17 min (1 min a menos é arredondamento do relógio).
-  if (si != null && vi != null) { const iv = vi - si; if (iv === 0) { msgs.push('intervalo não feito (batido 2x seguidas)'); campos.add('voltaIntervalo'); } else if (iv < 14) { msgs.push(`intervalo curto (${iv} min)`); campos.add('voltaIntervalo'); } else if (iv > 17) { msgs.push(`intervalo longo (${iv} min)`); campos.add('voltaIntervalo'); } }
-  if (c != null && s != null && sa == null && s - c > 375) { msgs.push('sem almoço registrado'); campos.add('saidaAlmoco'); }
-  if (c != null && c < 330) { msgs.push(`entrada muito cedo (${g.entrada})`); campos.add('entrada'); }
-  if (s != null && s > 21 * 60) { msgs.push(`saída muito tarde (${g.saida})`); campos.add('saida'); }
-  if (c != null && s != null && s > c) {
-    const liq = minutosTrabalhados(g);
-    if (liq > 11 * 60) msgs.push(`jornada longa (${fmtHorasPonto(liq)})`);
-    if (liq < 3 * 60) msgs.push(`jornada curta (${fmtHorasPonto(liq)})`);
-  }
-  const dow = new Date(g.data + 'T12:00:00').getDay();
-  const hab = habitual ? (habitual.datas?.[g.data] ?? habitual[dow]) : null;
-  if (c != null && habitual?.folgas?.includes(dow)) msgs.push('trabalhou no dia de folga — folga comprada ou troca?');
-  else if (c != null && hab != null && c - hab > 10) {
-    // Atraso de ~1h ou mais costuma ser troca de turno (ex.: foi pro Novo Aleixo às 9h).
-    msgs.push(c - hab >= 50 ? `entrada ${g.entrada}, turno das ${_hhmm(hab)} — troca de turno ou atraso?` : `atraso ${c - hab} min (entrada ${_hhmm(hab)})`); campos.add('entrada');
-  } else if (c != null && hab != null && hab - c >= 50 && dow !== 6) msgs.push(`entrou às ${g.entrada}, turno das ${_hhmm(hab)} — troca de turno?`);
-  if (c != null && s != null && s > c) { const liq = minutosTrabalhados(g); if (liq - JORNADA_DIA_MIN >= 30) msgs.push(`+${fmtHorasPonto(liq - JORNADA_DIA_MIN)} além da jornada (vai pro banco, salvo hora extra registrada)`); }
-  return { msgs, campos };
-}
+// Escala, turnos e regras de revisão ficam em utils/pontoRevisao.js.
+const _escalaDe = escalaDe, _entradaHabitual = entradaHabitual;
+export { problemasDoDia, entradaPrevista, JORNADA_DIA_MIN };
+const _folgaPaga = (uid, data) => !!uid && (S._rhExtras || []).some(e => e.tipo === 'folga' && e.data === data && String(e.colabKey || '').endsWith(String(uid).replace(/^cb_api_/, '')));
 
 // Para o módulo PONTO (Marcia 02/dez): mesma conferência do RH, direto nos
 // registros crus { userId, date, chegada, … }. Devolve Map 'userId|date' → { msgs, campos }.
@@ -244,11 +158,8 @@ export function problemasPorRegistro(registros) {
   for (const [uid, lista] of Object.entries(porUser)) {
     const dias = lista.map(r => ({ data: r.date, entrada: r.chegada || '', saidaAlmoco: r.saidaAlmoco || '', voltaAlmoco: r.voltaAlmoco || '', saidaIntervalo: r.saidaIntervalo || '', voltaIntervalo: r.voltaIntervalo || '', saida: r.saida || '' }));
     const hab = _escalaDe({ _id: uid }) || _entradaHabitual(dias);
-    const hoje = new Date(Date.now() - 4 * 3600e3).toISOString().slice(0, 10);
     for (const g of dias) {
-      const p = problemasDoDia(g, hab);
-      // Hoje ainda em andamento: falta de saída/volta não é erro.
-      if (g.data === hoje) p.msgs = p.msgs.filter(m => !/^sem saída|não voltou|jornada curta/.test(m));
+      const p = problemasDoDia(g, hab, { uid, folgaComprada: _folgaPaga(uid, g.data) });
       if (p.msgs.length) out.set(uid + '|' + g.data, p);
     }
   }
@@ -473,7 +384,8 @@ function renderRHPontos() {
     const dias = pontosColabPeriodo(c, pontos, inicio, fim);
     // Fora do normal (Marcia 02/dez): habitual pelo histórico inteiro dela.
     const habitual = _escalaDe(c) || _entradaHabitual(pontosColabPeriodo(c, pontos, new Date(2020,0,1), new Date(2099,11,31)));
-    for (const g of dias) g.prob = problemasDoDia(g, habitual);
+    const _uid = _colabKey(c);
+    for (const g of dias) g.prob = problemasDoDia(g, habitual, { uid: _uid, folgaComprada: _folgaPaga(_uid, g.data) });
     const revisar = dias.filter(g => g.prob.msgs.length).length;
     const totalDias = dias.length;
     const totalMin = dias.reduce((s,g) => s + minutosTrabalhados(g), 0); // desconta almoço + intervalo
@@ -568,7 +480,7 @@ function renderRHPontos() {
               ${cel('voltaIntervalo', g.voltaIntervalo, '#B45309')}
               ${cel('saida', g.saida, '#DC2626', 1)}
               <td style="padding:6px;text-align:right;font-weight:700;color:#15803D;">${g.horas}</td>
-              <td style="padding:6px;font-size:10.5px;color:#B91C1C;font-weight:700;">${escHtml(P.msgs.join(' · '))} ${_btnEd(d.colab.name || '', g)}</td>
+              <td style="padding:6px;font-size:10.5px;color:#B91C1C;font-weight:700;">${escHtml(P.msgs.join(' · '))}${(P.obs || []).length ? `<span style="color:#94A3B8;font-weight:500;"> ${escHtml(P.obs.join(' · '))}</span>` : ''} ${_btnEd(d.colab.name || '', g)}</td>
             </tr>`; }).join('')}
           </tbody>
         </table>

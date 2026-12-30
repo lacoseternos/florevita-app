@@ -1,5 +1,5 @@
 // ── AGENTE DE TI — DIAGNOSTICO E SUGESTAO DE CORRECAO ─────
-import { S } from '../state.js';
+import { S, soConsulta } from '../state.js';
 import { toast } from '../utils/helpers.js';
 
 async function render(){ const { render:r } = await import('../main.js'); r(); }
@@ -454,6 +454,38 @@ const KNOWLEDGE_BASE = [
   },
 ];
 
+// ── AJUDA DA CONTADORA (Marcia 30/dez/2026) ──────────────────
+// Só os módulos que ela vê: RH e Notas Fiscais, sempre para consulta.
+const AJUDA_CONTADORA = [
+  { id: 'c-ponto', pergunta: 'Como ver os pontos de uma colaboradora?', titulo: 'Como ver os pontos', icone: '🕐', severidade: 'info', patterns: [/ponto/i, /batida/i, /entrada|sa[ií]da/i],
+    passos: ['**1.** Abra **RH** no menu e clique na aba **🕐 Pontos Eletrônicos**', '**2.** No alto, escolha o **período** (semana, mês, mês anterior ou datas)', '**3.** Escolha a **colaboradora** ou deixe "Todos os colaboradores"', '**4.** Cada dia mostra entrada, almoço, intervalo, saída e o total de horas', '🔴 Um dia em vermelho ainda precisa ser conferido pela gerência. O dia de hoje fica em aberto até a saída.'] },
+  { id: 'c-horas', pergunta: 'Como ver o total de horas do mês?', titulo: 'Como ver o total de horas do mês', icone: '⏱️', severidade: 'info', patterns: [/total.*hora/i, /hora.*(m[eê]s|trabalhad)/i, /relat[oó]rio/i],
+    passos: ['**1.** Abra **RH** e clique na aba **⏱️ Relatório de Horas**', '**2.** Escolha o mês no filtro de período, no alto da tela', '**3.** Para ver só uma pessoa, escolha o nome no filtro de colaborador'] },
+  { id: 'c-extras', pergunta: 'Como ver as horas extras e folgas compradas?', titulo: 'Como ver horas extras e folgas compradas', icone: '⏰', severidade: 'info', patterns: [/hora.*extra/i, /folga/i, /a\s*pagar|paga/i],
+    passos: ['**1.** Abra **RH** e clique na aba **⏰ Horas Extras**', '**2.** Escolha o período no alto da tela', '**3.** Cada registro mostra se já foi **✅ Paga** ou se ainda está **a pagar**', '**4.** As folgas compradas aparecem com o valor de cada uma'] },
+  { id: 'c-feriado', pergunta: 'Como ver quem trabalhou em feriados?', titulo: 'Como ver o trabalho em feriados', icone: '🎉', severidade: 'info', patterns: [/feriado/i],
+    passos: ['**1.** Abra **RH** e clique na aba **🎉 Trabalho em Feriados**', '**2.** Escolha o período no alto da tela para ver quem trabalhou em cada feriado'] },
+  { id: 'c-comissao', pergunta: 'Como ver as comissões?', titulo: 'Como ver as comissões', icone: '💰', severidade: 'info', patterns: [/comiss/i],
+    passos: ['**1.** Abra **RH** e clique na aba **💰 Comissões**', '**2.** Escolha o mês e, se quiser, uma colaboradora', '**3.** Os valores seguem os pedidos com pagamento confirmado no período'] },
+  { id: 'c-dados', pergunta: 'Onde vejo CPF, admissão e salário?', titulo: 'Onde ver CPF, admissão e salário', icone: '👥', severidade: 'info', patterns: [/cpf/i, /admiss/i, /sal[aá]rio/i, /dados/i, /cadastro/i],
+    passos: ['**1.** Abra **RH** e clique na aba **🧾 Folha de Pagamento**', '**2.** Em **👥 Colaboradores**, encontre a pessoa e clique em **👁️ Ver dados**', '**3.** Se algum dado estiver faltando ou diferente, avise a Marcia para corrigir'] },
+  { id: 'c-folha', pergunta: 'Como abrir um recibo já gerado?', titulo: 'Como abrir um recibo já gerado', icone: '📋', severidade: 'info', patterns: [/recibo/i, /holerite/i, /contracheque/i, /folha/i],
+    passos: ['**1.** Abra **RH** e clique na aba **🧾 Folha de Pagamento**', '**2.** Clique em **📋 Histórico**', '**3.** No recibo desejado, clique em **🖨️** para abrir e imprimir ou salvar em PDF'] },
+  { id: 'c-nota', pergunta: 'Como encontrar uma nota fiscal?', titulo: 'Como encontrar uma nota fiscal', icone: '🧾', severidade: 'info', patterns: [/nota/i, /nf-?c?-?e/i, /encontrar|buscar|procurar/i],
+    passos: ['**1.** Abra **Notas Fiscais** no menu', '**2.** Escolha o período: **Este mês**, **Mês anterior** ou **📅 Datas**', '**3.** Na busca, digite o número da nota, o pedido, o cliente, o CPF/CNPJ ou a chave', '**4.** Use os quadros **Autorizadas**, **Pendentes**, **Rejeitadas** e **Canceladas** para ver só aquela situação'] },
+  { id: 'c-xml', pergunta: 'Como baixar o XML ou o PDF de uma nota?', titulo: 'Como baixar o XML ou o PDF', icone: '📥', severidade: 'info', patterns: [/xml/i, /pdf/i, /danfe/i, /baixar.*nota/i, /chave/i],
+    passos: ['**1.** Abra **Notas Fiscais** e encontre a nota', '**2.** Na linha dela, clique em **XML** ou **PDF**', '**3.** Para copiar a chave de acesso, clique em **Detalhes** e depois em **📋 Copiar chave**'] },
+  { id: 'c-canal', pergunta: 'Como ver as notas por canal de venda?', titulo: 'Como ver as notas por canal de venda', icone: '🛍️', severidade: 'info', patterns: [/canal/i, /giuliana|ifood|site|balc[aã]o|whatsapp/i],
+    passos: ['**1.** Abra **Notas Fiscais** e escolha o período', '**2.** A linha **Autorizadas por canal** mostra a quantidade e o valor de cada canal', '**3.** Clique em um canal para ver só as notas dele'] },
+  { id: 'c-corrigir', pergunta: 'Encontrei um dado errado. O que faço?', titulo: 'Encontrei um dado errado', icone: '✍️', severidade: 'info', patterns: [/errad/i, /corrig/i, /alterar|editar|mudar/i, /n[aã]o.*consigo.*(salvar|editar)/i],
+    passos: ['**1.** Seu acesso é de consulta: ele não altera pontos, folha nem notas', '**2.** Clique em **💬 Contactar Admin** aqui embaixo e diga a pessoa ou a nota, o dia e o que precisa mudar'] },
+  { id: 'c-senha', pergunta: 'Como trocar minha senha?', titulo: 'Como trocar minha senha', icone: '🔒', severidade: 'info', patterns: [/senha/i],
+    passos: ['**1.** A troca é feita pela gerência, no seu cadastro', '**2.** Clique em **💬 Contactar Admin** aqui embaixo para pedir uma senha nova'] },
+];
+const _baseDaPessoa = () => soConsulta()
+  ? [...AJUDA_CONTADORA, ...KNOWLEDGE_BASE.filter(e => ['botao-nao-funciona', 'sistema-lento'].includes(e.id) || /Sistema lento/.test(e.titulo))]
+  : KNOWLEDGE_BASE;
+
 // Fallback quando nenhum padrao bate
 const FALLBACK_GENERICO = {
   titulo: 'Diagnóstico geral',
@@ -481,8 +513,11 @@ function diagnosticar(descricao) {
   }
   const texto = descricao.trim();
 
+  const direta = soConsulta() && AJUDA_CONTADORA.find(e => e.pergunta === texto);
+  if (direta) return direta;
+
   // Score cada entrada pela quantidade de patterns que batem
-  const candidatos = KNOWLEDGE_BASE.map(entry => ({
+  const candidatos = _baseDaPessoa().map(entry => ({
     entry,
     score: entry.patterns.reduce((acc, rx) => acc + (rx.test(texto) ? 1 : 0), 0),
   })).filter(c => c.score > 0);
@@ -549,7 +584,7 @@ export function renderAgenteTI() {
 <div class="card" style="margin-bottom:14px;background:#F8FAFC;">
   <div style="font-size:11px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:1px;margin-bottom:8px;">💡 Perguntas comuns</div>
   <div style="display:flex;gap:6px;flex-wrap:wrap;">
-    ${[
+    ${(soConsulta() ? AJUDA_CONTADORA.map(e => e.pergunta) : [
       'Como cadastrar um cliente?',
       'Como cadastrar um produto?',
       'Como lançar um pedido pelo PDV?',
@@ -562,7 +597,7 @@ export function renderAgenteTI() {
       'Como adicionar uma foto a um produto?',
       'Como trocar minha senha?',
       'Como ver os pedidos do dia?',
-    ].map(p => `
+    ]).map(p => `
       <button class="btn btn-ghost btn-sm" data-quick-q="${p.replace(/"/g,'&quot;')}" style="font-size:11px;padding:6px 10px;background:#fff;border:1px solid var(--border);border-radius:999px;">${p}</button>
     `).join('')}
   </div>
@@ -571,16 +606,16 @@ export function renderAgenteTI() {
 <div class="card" style="margin-bottom:14px;">
   <div class="card-title">📝 Sua dúvida ou problema</div>
   <textarea id="ti-desc" class="fi" rows="4" placeholder="Exemplos:
-• Como cadastrar um cliente?
+${soConsulta() ? '• Como ver os pontos de uma colaboradora?\n• Como baixar o XML de uma nota?\n• Onde vejo o salário?' : `• Como cadastrar um cliente?
 • Como lançar um pedido pelo PDV?
 • Como emitir nota fiscal?
 • Produtos não estão carregando
-• Não consigo imprimir cartão..."
+• Não consigo imprimir cartão...`}"
     style="width:100%;resize:vertical;font-family:inherit;padding:12px;border:2px solid var(--border);border-radius:10px;font-size:13px;min-height:100px;">${ultimaDesc}</textarea>
 
   <div style="display:flex;gap:8px;justify-content:space-between;align-items:center;margin-top:12px;flex-wrap:wrap;">
     <div style="font-size:11px;color:var(--muted);">
-      💡 <strong>Dica:</strong> seja específico — "como cadastrar produto com várias cores?" é melhor que "ajuda com produto"
+      💡 <strong>Dica:</strong> ${soConsulta() ? 'diga o nome da pessoa, o dia ou o número da nota' : 'seja específico — "como cadastrar produto com várias cores?" é melhor que "ajuda com produto"'}
     </div>
     <div style="display:flex;gap:6px;">
       <button class="btn btn-ghost btn-sm" id="btn-ti-clear">✕ Limpar</button>
@@ -602,7 +637,7 @@ ${ultimoDiag ? `
   </div>
 
   <div style="background:#fff;border-radius:10px;padding:16px;">
-    <div style="font-size:11px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:1px;margin-bottom:10px;">✅ Passos de correção</div>
+    <div style="font-size:11px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:1px;margin-bottom:10px;">${ultimoDiag.severidade === 'info' ? 'Passo a passo' : '✅ Passos de correção'}</div>
     ${ultimoDiag.passos.map(p => `
       <div style="padding:10px 12px;background:#F8FAFC;border-left:3px solid #4F46E5;border-radius:6px;margin-bottom:6px;font-size:12px;line-height:1.6;white-space:pre-line;">${p.replace(/\*\*(.+?)\*\*/g,'<strong>$1</strong>').replace(/`(.+?)`/g,'<code style="background:#EDE9FE;padding:1px 5px;border-radius:3px;">$1</code>')}</div>
     `).join('')}
