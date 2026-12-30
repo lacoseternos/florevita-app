@@ -299,7 +299,8 @@ function _colabsFolha() {
     .filter(c => c.active !== false)
     .filter(c => {
       const car = norm(c.cargo);
-      return car.includes('atend') || car.includes('gerente');
+      // + quem já tem salário cadastrado (ex.: montagem CLT) — Marcia 30/dez/2026
+      return car.includes('atend') || car.includes('gerente') || Number(getDadosColab(_colabKey(c)).salarioBase) > 0;
     });
 }
 function escHtml(s) { return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
