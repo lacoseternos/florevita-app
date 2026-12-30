@@ -231,9 +231,7 @@ export async function loadData(){
   const isAdminUser = S.user && (
     S.user.role === 'Administrador' ||
     S.user.cargo === 'admin' ||
-    S.user.cargo === 'Administrador' ||
-    S.user.unidade === 'todas' ||
-    S.user.unit === 'Todas'
+    S.user.cargo === 'Administrador'
   );
 
   // Maximo 3 tentativas com 2s entre cada

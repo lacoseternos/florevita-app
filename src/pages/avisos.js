@@ -5,7 +5,6 @@ import { S, API } from '../state.js';
 import { GET, POST, PATCH, DELETE } from '../services/api.js';
 import { toast } from '../utils/helpers.js';
 import { esc } from '../utils/formatters.js';
-import { isAdmin } from '../utils/unidadeRules.js';
 
 // ── Helpers ───────────────────────────────────────────────
 // Renderiza markdown LEVE com seguranca (escape HTML primeiro, depois
@@ -131,7 +130,7 @@ export function formatMensagemRich(text) {
 
 function podeGerenciar() {
   const u = S.user || {};
-  if (isAdmin(u)) return true;
+  if (['administrador', 'admin'].includes(String(u.role || '').toLowerCase()) || u.cargo === 'admin') return true;
   const cargo = String(u.cargo || u.role || '').toLowerCase();
   if (cargo === 'gerente') {
     const mods = u.modulos || {};

@@ -306,9 +306,7 @@ export async function pollData(){
       const isAdminUser = S.user && (
         S.user.role === 'Administrador' ||
         S.user.cargo === 'admin' ||
-        S.user.cargo === 'Administrador' ||
-        S.user.unidade === 'todas' ||
-        S.user.unit === 'Todas'
+        S.user.cargo === 'Administrador'
       );
       const [clients, users] = await Promise.all([
         GET('/clients').catch(()=>null),
