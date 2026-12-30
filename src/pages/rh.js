@@ -47,14 +47,44 @@ let _extrasCarregando = false;
 async function loadExtras() {
   if (_extrasCarregando) return;
   _extrasCarregando = true;
-  try { const r = await GET('/settings/rh-horas-extras'); S._rhExtras = Array.isArray(r?.value) ? r.value : []; }
+  try {
+    const [r, p] = await Promise.all([GET('/settings/rh-horas-extras'), GET('/settings/rh-extras-pagas')]);
+    S._rhExtras = Array.isArray(r?.value) ? r.value : []; S._rhPagas = p?.value || {};
+  }
   catch { S._rhExtras = S._rhExtras || []; }
   finally { _extrasCarregando = false; import('../main.js').then(m => m.render()).catch(()=>{}); }
 }
-async function salvarExtras(lista) {
+// Sempre muda a lista ATUAL do servidor: uma tela aberta há horas não apaga o
+// que outra pessoa registrou nesse meio tempo (Marcia 30/dez).
+async function salvarExtras(mudar) {
+  const r = await GET('/settings/rh-horas-extras');
+  if (!Array.isArray(r?.value) && !r?.notFound) throw new Error('não consegui ler os registros atuais, tente de novo');
+  const lista = mudar(r.value || []);
   await PUT('/settings/rh-horas-extras', { value: lista });
   S._rhExtras = lista;
 }
+// ── PAGO / A PAGAR (Marcia 30/dez) ── settings 'rh-extras-pagas':
+//   ate → toda hora extra até essa data já foi paga (folga comprada não entra)
+//   ids → marcação de cada registro: { pago, por, em } (vale mais que o "ate").
+//   As automáticas das quartas não ficam gravadas, por isso a marca é separada.
+export function extraPaga(e) {
+  const p = S._rhPagas || {}, m = p.ids?.[e.id];
+  return m ? !!m.pago : tipoExtra(e) !== 'folga' && !!p.ate && e.data <= p.ate;
+}
+async function marcarPagas(ids, pago) {
+  const r = await GET('/settings/rh-extras-pagas');
+  if (!r?.value && !r?.notFound) throw new Error('não consegui ler as marcações atuais, tente de novo');
+  const v = { ...(r.value || {}), ids: { ...(r.value?.ids || {}) } };
+  for (const id of ids) v.ids[id] = { pago, por: S.user?.name || '', em: new Date().toISOString() };
+  await PUT('/settings/rh-extras-pagas', { value: v });
+  S._rhPagas = v;
+}
+const _ehAdm = () => S.user?.role === 'Administrador' || S.user?.cargo === 'admin';
+const _seloPago = (e) => {
+  const pg = extraPaga(e), txt = pg ? '✅ Paga' : 'A pagar', cor = pg ? 'background:#DCFCE7;color:#166534;border:1px solid #86EFAC;' : 'background:#FEF3C7;color:#92400E;border:1px solid #FCD34D;';
+  const est = `${cor}border-radius:20px;padding:2px 9px;font-size:11px;font-weight:700;white-space:nowrap;`;
+  return _ehAdm() ? `<button type="button" data-rhx-pago="${escHtml(e.id)}" data-para="${pg ? '0' : '1'}" title="${pg ? 'Clique para voltar para A pagar' : 'Clique para marcar como paga'}" style="${est}cursor:pointer;">${txt}</button>` : `<span style="${est}">${txt}</span>`;
+};
 // 🤖 Quartas-feiras (Marcia 02/dez): hora extra paga AUTOMÁTICA, vinda do ponto.
 //   Jessica e Ana Paula: 2h fixas em toda quarta trabalhada.
 //   (Michele e Natasha tinham a quarta como folga até 19/dez — saíram da regra.)
@@ -361,7 +391,7 @@ ${renderRHFiltros()}
 <div class="tabs" style="margin-bottom:14px;gap:5px;">
   ${subBtn('pontos',    '🕐 Pontos Eletrônicos')}
   ${subBtn('horas',     '⏱️ Relatório de Horas')}
-  ${subBtn('extras',    '⏰ Horas Extras Pagas')}
+  ${subBtn('extras',    '⏰ Horas Extras')}
   ${subBtn('feriados',  '🎉 Trabalho em Feriados')}
   ${subBtn('comissoes', '💰 Comissões')}
   ${subBtn('folha',     '🧾 Folha de Pagamento')}
@@ -933,6 +963,9 @@ function renderRHExtras() {
   const campoRx = { fixo: ['Horas combinadas', 'Ex: 2', '0.25'], excedente: ['Jornada normal (h) — 8,4 = 8h24', '8.4', '0.01'], folga: ['Valor pago (R$, opcional)', 'Ex: 60', '0.01'] }[tipoRx];
   const porColab = {};
   for (const e of lista) { (porColab[e.colabKey] = porColab[e.colabKey] || { nome: e.colabNome, itens: [], total: 0 }); porColab[e.colabKey].itens.push(e); porColab[e.colabKey].total += Number(e.horas) || 0; }
+  const abertas = [...lista, ...folgas].filter(e => !extraPaga(e));
+  const hPagas = lista.filter(extraPaga).reduce((t, e) => t + (Number(e.horas) || 0), 0);
+  const hAbertas = lista.filter(e => !extraPaga(e)).reduce((t, e) => t + (Number(e.horas) || 0), 0);
   const hoje = _ymd(new Date());
   const hNum = (n) => String(Math.round(n * 100) / 100).replace('.', ',') + 'h';
   if (!Array.isArray(S._rhExtras) || !(_pontosCache || []).length) return `<div class="card" style="text-align:center;padding:40px;color:var(--muted);">Carregando horas extras…</div>`;
@@ -951,20 +984,21 @@ function renderRHExtras() {
   </div>
 </div>
 <div class="card">
-  <div class="card-title">📋 Horas extras pagas no período — ${fmtData(ini)} a ${fmtData(fimS)}</div>
+  <div class="card-title">📋 Horas extras no período — ${fmtData(ini)} a ${fmtData(fimS)}</div>
+  ${lista.length || folgas.length ? `<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:10px;font-size:12.5px;"><span style="background:#DCFCE7;color:#166534;border-radius:8px;padding:5px 10px;">Já pagas: <b>${hNum(hPagas)}</b></span><span style="background:#FEF3C7;color:#92400E;border-radius:8px;padding:5px 10px;">A pagar: <b>${hNum(hAbertas)}</b></span>${_ehAdm() && abertas.length ? `<button type="button" class="btn btn-ghost btn-sm" id="rhx-pagar-todas" data-ids="${escHtml(JSON.stringify(abertas.map(e => e.id)))}">Marcar tudo do período como pago</button>` : ''}</div>` : ''}
   ${!lista.length ? '<div style="text-align:center;color:var(--muted);padding:20px;font-size:12px;">Nenhuma hora extra registrada neste período.</div>' : Object.values(porColab).sort((a,b) => b.total - a.total).map(g => `
     <div style="border:1px solid var(--border);border-radius:10px;padding:10px 12px;margin-bottom:10px;">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;"><b>${escHtml(g.nome)}</b><span style="font-size:18px;font-weight:900;color:#7C3AED;">${hNum(g.total)}</span></div>
       <table style="width:100%;font-size:12px;border-collapse:collapse;">${g.itens.sort((a,b) => a.data.localeCompare(b.data)).map(e => `<tr style="border-top:1px solid #F1F5F9;">
         <td style="padding:5px;width:90px;">${fmtData(e.data)}</td><td style="padding:5px;font-weight:800;width:60px;">${hNum(Number(e.horas)||0)}</td>
         <td style="padding:5px;color:${(e.auto || tipoExtra(e) === 'excedente') && !e.horas ? '#B91C1C' : 'var(--muted)'};">${e.auto ? '🤖 ' : tipoExtra(e) === 'excedente' ? '📈 o que passar da jornada · ' + escHtml(e.calc || '') + (e.obs ? ' · ' : '') : '⏱️ combinadas' + (e.obs ? ' · ' : '')}${escHtml(e.obs||'')}${e.por ? ' · registrado por ' + escHtml(e.por) : ''}</td>
-        <td style="padding:5px;text-align:right;">${e.auto ? '<span style="font-size:10px;color:var(--muted);">automático</span>' : `<button type="button" class="btn btn-ghost btn-xs" data-rhx-del="${escHtml(e.id)}">🗑️</button>`}</td></tr>`).join('')}</table>
+        <td style="padding:5px;width:80px;">${_seloPago(e)}</td><td style="padding:5px;text-align:right;">${e.auto ? '<span style="font-size:10px;color:var(--muted);">automático</span>' : `<button type="button" class="btn btn-ghost btn-xs" data-rhx-del="${escHtml(e.id)}">🗑️</button>`}</td></tr>`).join('')}</table>
     </div>`).join('')}
   ${lista.length ? `<div style="text-align:right;font-weight:900;color:#7C3AED;margin-top:6px;">Total do período: ${hNum(lista.reduce((t,e) => t + (Number(e.horas)||0), 0))}</div>` : ''}
 </div>
 <div class="card">
   <div class="card-title">📅 Folgas compradas no período — ${fmtData(ini)} a ${fmtData(fimS)}</div>
-  ${!folgas.length ? '<div style="text-align:center;color:var(--muted);padding:16px;font-size:12px;">Nenhuma folga comprada neste período.</div>' : `<table style="width:100%;font-size:12.5px;border-collapse:collapse;">${folgas.map(e => `<tr style="border-top:1px solid #F1F5F9;"><td style="padding:6px;width:90px;">${fmtData(e.data)}</td><td style="padding:6px;font-weight:800;">${escHtml(e.colabNome || '')}</td><td style="padding:6px;font-weight:800;color:#047857;width:100px;">${Number(e.valor) > 0 ? 'R$ ' + Number(e.valor).toFixed(2).replace('.', ',') : '<span style="color:var(--muted);font-weight:400;">valor a definir</span>'}</td><td style="padding:6px;color:var(--muted);">${escHtml(e.obs || '')}${e.por ? ' · registrado por ' + escHtml(e.por) : ''}</td><td style="padding:6px;text-align:right;"><button type="button" class="btn btn-ghost btn-xs" data-rhx-del="${escHtml(e.id)}">🗑️</button></td></tr>`).join('')}</table>
+  ${!folgas.length ? '<div style="text-align:center;color:var(--muted);padding:16px;font-size:12px;">Nenhuma folga comprada neste período.</div>' : `<table style="width:100%;font-size:12.5px;border-collapse:collapse;">${folgas.map(e => `<tr style="border-top:1px solid #F1F5F9;"><td style="padding:6px;width:90px;">${fmtData(e.data)}</td><td style="padding:6px;font-weight:800;">${escHtml(e.colabNome || '')}</td><td style="padding:6px;font-weight:800;color:#047857;width:100px;">${Number(e.valor) > 0 ? 'R$ ' + Number(e.valor).toFixed(2).replace('.', ',') : '<span style="color:var(--muted);font-weight:400;">valor a definir</span>'}</td><td style="padding:6px;color:var(--muted);">${escHtml(e.obs || '')}${e.por ? ' · registrado por ' + escHtml(e.por) : ''}</td><td style="padding:6px;width:80px;">${_seloPago(e)}</td><td style="padding:6px;text-align:right;"><button type="button" class="btn btn-ghost btn-xs" data-rhx-del="${escHtml(e.id)}">🗑️</button></td></tr>`).join('')}</table>
   <div style="text-align:right;font-weight:900;color:#047857;margin-top:6px;">${folgas.length} folga(s) comprada(s)</div>`}
 </div>`;
 }
@@ -1148,13 +1182,25 @@ export function bindRHEvents() {
     if (ja && !confirm(`Já existe esse registro para ${c?.name || 'ela'} em ${fmtData(data)}. Registrar de novo?`)) return;
     const base = { id: 'hx' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), tipo, colabKey: ck, colabNome: c?.name || '', data, obs, por: S.user?.name || '', em: new Date().toISOString() };
     const novo = tipo === 'fixo' ? { ...base, horas } : tipo === 'excedente' ? { ...base, jornada: horas, horas: 0 } : { ...base, horas: 0, valor: horas > 0 ? Math.round(horas * 100) / 100 : 0 };
-    try { await salvarExtras([...(S._rhExtras || []), novo]); toast(tipo === 'folga' ? '📅 Folga comprada registrada' : '⏰ Hora extra registrada'); render(); }
+    try { await salvarExtras(l => [...l, novo]); toast(tipo === 'folga' ? '📅 Folga comprada registrada' : '⏰ Hora extra registrada'); render(); }
     catch (e) { toast('Não salvou: ' + (e.message || e), true); }
   });
   document.querySelectorAll('[data-rhx-tipo]').forEach(b => b.addEventListener('click', () => { S._rhxTipo = b.dataset.rhxTipo; render(); }));
+  document.querySelectorAll('[data-rhx-pago]').forEach(b => b.addEventListener('click', async () => {
+    b.disabled = true; const pago = b.dataset.para === '1';
+    try { await marcarPagas([b.dataset.rhxPago], pago); toast(pago ? '✅ Marcada como paga' : 'Voltou para A pagar'); render(); }
+    catch (e) { b.disabled = false; toast('Não salvou: ' + (e.message || e), true); }
+  }));
+  document.getElementById('rhx-pagar-todas')?.addEventListener('click', async (ev) => {
+    const ids = JSON.parse(ev.target.dataset.ids || '[]');
+    if (!confirm(`Marcar ${ids.length} registro(s) deste período como pagos?`)) return;
+    ev.target.disabled = true;
+    try { await marcarPagas(ids, true); toast('✅ Tudo do período marcado como pago'); render(); }
+    catch (e) { ev.target.disabled = false; toast('Não salvou: ' + (e.message || e), true); }
+  });
   document.querySelectorAll('[data-rhx-del]').forEach(b => b.addEventListener('click', async () => {
     if (!confirm('Apagar este registro?')) return;
-    try { await salvarExtras((S._rhExtras || []).filter(e => e.id !== b.dataset.rhxDel)); toast('Registro apagado'); render(); }
+    try { await salvarExtras(l => l.filter(e => e.id !== b.dataset.rhxDel)); toast('Registro apagado'); render(); }
     catch (e) { toast('Não apagou: ' + (e.message || e), true); }
   }));
 
